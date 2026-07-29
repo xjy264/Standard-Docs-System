@@ -16,3 +16,9 @@ test('frontend proxies OnlyOffice through the public entrypoint', () => {
   assert.match(envExample, /^ONLYOFFICE_URL=\/onlyoffice$/m)
   assert.doesNotMatch(envExample, /^ONLYOFFICE_URL=http:\/\/localhost:8082$/m)
 })
+
+test('frontend preserves the public port and proxies OnlyOffice cache files', () => {
+  assert.match(nginxConf, /proxy_set_header\s+Host\s+\$http_host/)
+  assert.match(nginxConf, /location\s+\^~\s+\/cache\//)
+  assert.match(nginxConf, /location\s+\^~\s+\/cache\/[\s\S]*?proxy_pass\s+http:\/\/onlyoffice;/)
+})
