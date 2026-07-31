@@ -37,11 +37,10 @@
         <el-table-column label="文件类型" width="110">
           <template #default="{ row }">{{ fileTypeText(row) }}</template>
         </el-table-column>
-        <el-table-column prop="submissionCount" label="上传记录" width="110" />
-        <el-table-column v-if="canManageSection" label="操作" width="150">
+        <el-table-column v-if="canManageSection || (isWorkshopUser && isInternalModule)" label="操作" width="150">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEditDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="deleteNode(row)">删除</el-button>
+            <el-button v-if="canManageNode(row)" link type="primary" @click="openEditDialog(row)">编辑</el-button>
+            <el-button v-if="canManageNode(row)" link type="danger" @click="deleteNode(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -97,6 +96,21 @@
         </el-form-item>
         <el-form-item label="排序"><el-input-number v-model="nodeForm.sortOrder" :min="0" /></el-form-item>
         <template v-if="nodeForm.nodeType === 'FOLDER' && isInternalModule">
+          <el-form-item label="车间范围">
+            <el-radio-group v-model="folderScopeMode" @change="handleFolderScopeModeChange">
+              <el-radio value="SECTION">仅科室可见</el-radio>
+              <el-radio value="WORKSHOP">指定一个车间</el-radio>
+            </el-radio-group>
+            <el-select
+              v-if="folderScopeMode === 'WORKSHOP'"
+              v-model="nodeForm.workshopDeptId"
+              placeholder="请选择车间"
+              clearable
+              class="workshop-select"
+            >
+              <el-option v-for="dept in workshopDepts" :key="dept.id" :label="dept.deptName" :value="dept.id" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="完成进度">
             <el-switch v-model="nodeForm.showUploadProgress" active-text="使用完成进度条" />
           </el-form-item>
@@ -199,6 +213,7 @@ interface DeptItem {
   id: number
   deptName: string
   deptType?: string
+  status?: number
 }
 
 interface RepairTemplateItem {
@@ -206,13 +221,6 @@ interface RepairTemplateItem {
   itemName: string
   fileType?: FileType
   originalFileName?: string
-}
-
-interface DocUploadRequirement {
-  id?: number
-  requirementName: string
-  description?: string
-  sortOrder: number
 }
 
 interface DocItemAttachment {
@@ -232,15 +240,8 @@ interface DocNode {
   sortOrder: number
   level: number
   attachmentEnabled?: number
-  submissionCount?: number
   fileType?: FileType
   docYear?: number
-  businessType?: BusinessType
-  submitterMode?: SubmitterMode
-  workshopUploadEnabled?: number
-  uploadDeadline?: string
-  visibilityScope?: string
-  visibleWorkshopIds?: number[]
   moduleType?: 'INTERNAL' | 'RULES'
   workshopDeptId?: number
   showUploadProgress?: number
@@ -261,13 +262,6 @@ interface DocItem {
   sortOrder: number
   fileType?: FileType
   docYear?: number
-  businessType?: BusinessType
-  submitterMode?: SubmitterMode
-  workshopUploadEnabled?: number
-  uploadDeadline?: string
-  visibilityScope?: string
-  visibleWorkshopIds?: number[]
-  requirements?: DocUploadRequirement[]
   issuedAttachments?: DocItemAttachment[]
 }
 
@@ -278,8 +272,6 @@ interface SavedTreeState {
 
 type DialogMode = 'create' | 'edit'
 type FileType = 'WORD' | 'EXCEL' | 'PPT' | 'PDF' | 'IMAGE' | 'ZIP' | 'OTHER'
-type BusinessType = 'UPLOAD' | 'ISSUED'
-type SubmitterMode = 'SINGLE' | 'MULTIPLE'
 
 const route = useRoute()
 const router = useRouter()
@@ -308,6 +300,7 @@ const selectedYear = ref(currentYear)
 const searchKeyword = ref('')
 const activeKeyword = ref('')
 const issuedFiles = ref<UploadRawFile[]>([])
+const folderScopeMode = ref<'SECTION' | 'WORKSHOP'>('SECTION')
 const yearOptions = Array.from({ length: 21 }, (_, index) => 2016 + index)
 const nodeForm = reactive({
   nodeType: 'FOLDER' as 'FOLDER' | 'FILE',
@@ -316,14 +309,9 @@ const nodeForm = reactive({
   sortOrder: 0,
   fileType: 'PDF' as FileType | '',
   docYear: currentYear,
-  businessType: 'ISSUED' as BusinessType,
-  submitterMode: 'SINGLE' as SubmitterMode,
-  workshopUploadEnabled: false,
-  uploadDeadline: '' as string | '',
-  visibleWorkshopIds: [] as number[],
+  workshopDeptId: null as number | null,
   showUploadProgress: false,
-  progressTarget: undefined as number | undefined,
-  requirements: [{ requirementName: '文件', description: '', sortOrder: 0 }] as DocUploadRequirement[]
+  progressTarget: undefined as number | undefined
 })
 const importForm = reactive({
   docYear: currentYear,
@@ -331,12 +319,11 @@ const importForm = reactive({
 })
 
 const currentSection = computed(() => sections.value.find((item) => item.id === deptId.value))
-const canManageSection = computed(() => Boolean(auth.user?.isSuperAdmin) || auth.user?.deptId === deptId.value)
-const currentUserDept = computed(() => depts.value.find((dept) => dept.id === auth.user?.deptId))
-const isWorkshopUser = computed(() => {
-  const dept = currentUserDept.value
-  return Boolean(dept?.deptType === 'WORKSHOP' || dept?.deptName?.includes('车间'))
-})
+const canManageSection = computed(() =>
+  auth.user?.identityType === 'SUPER_ADMIN' || auth.user?.identityType === 'SECTION_USER'
+)
+const isWorkshopUser = computed(() => auth.user?.identityType === 'WORKSHOP_USER')
+const workshopDepts = computed(() => depts.value.filter((dept) => dept.deptType === 'WORKSHOP' && dept.status !== 0))
 const allFiles = computed(() => flattenFiles(treeData.value))
 const searchMode = computed(() => Boolean(activeKeyword.value))
 const yearTreeData = computed(() => filterTreeByYear(treeData.value, selectedYear.value))
@@ -364,6 +351,7 @@ const showBodyAttachmentDropzone = computed(() =>
 const editingBodyAttachmentTime = computed(() => formatBodyAttachmentTime(editingBodyAttachment.value))
 const emptyDescription = computed(() => {
   if (searchMode.value) return '暂无匹配文件'
+  if (isWorkshopUser.value && isInternalModule.value && !treeData.value.length) return '暂未分配可访问资料'
   if (!yearTreeData.value.length) return '暂无文件'
   return '暂无文件'
 })
@@ -407,14 +395,10 @@ function resetForm(type: 'FOLDER' | 'FILE', parent?: DocNode) {
   nodeForm.sortOrder = 0
   nodeForm.docYear = parent?.docYear || selectedYear.value || currentYear
   nodeForm.fileType = type === 'FILE' ? 'OTHER' : ''
-  nodeForm.businessType = 'ISSUED'
-  nodeForm.submitterMode = 'SINGLE'
-  nodeForm.workshopUploadEnabled = false
-  nodeForm.uploadDeadline = ''
-  nodeForm.visibleWorkshopIds = []
+  nodeForm.workshopDeptId = parent?.workshopDeptId || null
+  folderScopeMode.value = nodeForm.workshopDeptId ? 'WORKSHOP' : 'SECTION'
   nodeForm.showUploadProgress = false
   nodeForm.progressTarget = undefined
-  nodeForm.requirements = [{ requirementName: '文件', description: '', sortOrder: 0 }]
   issuedFiles.value = []
 }
 
@@ -433,11 +417,33 @@ function openFileDialog(parent?: DocNode) {
 }
 
 function canCreateFileInFolder(node: DocNode) {
-  return Boolean(isInternalModule.value && node.nodeType === 'FOLDER' && isWorkshopUser.value)
+  return Boolean(isInternalModule.value
+    && node.nodeType === 'FOLDER'
+    && isWorkshopUser.value
+    && node.workshopDeptId === auth.user?.deptId)
 }
 
 function canManageNode(node: DocNode) {
-  return canManageSection.value || Boolean(isInternalModule.value && node.nodeType === 'FILE' && node.workshopDeptId === auth.user?.deptId)
+  return canManageSection.value || Boolean(isInternalModule.value
+    && node.nodeType === 'FILE'
+    && effectiveWorkshopDeptId(node) === auth.user?.deptId)
+}
+
+function effectiveWorkshopDeptId(node: DocNode) {
+  let workshopDeptId = node.workshopDeptId
+  let parentId = node.parentId
+  const visited = new Set<number>()
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId)
+    const parent = findNodeById(treeData.value, parentId)
+    if (!parent) break
+    if (parent.workshopDeptId) {
+      if (workshopDeptId && workshopDeptId !== parent.workshopDeptId) return undefined
+      workshopDeptId = parent.workshopDeptId
+    }
+    parentId = parent.parentId
+  }
+  return workshopDeptId
 }
 
 async function openImportDialog(parent: DocNode) {
@@ -476,48 +482,23 @@ async function openEditDialog(node: DocNode) {
   nodeForm.fileType = node.nodeType === 'FILE' ? node.fileType || guessFileType(node.nodeName) : ''
   editingFileType.value = nodeForm.fileType
   nodeForm.docYear = node.docYear || selectedYear.value || currentYear
-  nodeForm.businessType = node.nodeType === 'FILE' ? node.businessType || 'ISSUED' : 'ISSUED'
-  nodeForm.submitterMode = node.submitterMode || 'SINGLE'
-  nodeForm.workshopUploadEnabled = Boolean(node.workshopUploadEnabled)
-  nodeForm.uploadDeadline = node.uploadDeadline || ''
-  nodeForm.visibleWorkshopIds = node.visibleWorkshopIds || []
+  nodeForm.workshopDeptId = node.workshopDeptId || null
+  folderScopeMode.value = nodeForm.workshopDeptId ? 'WORKSHOP' : 'SECTION'
   nodeForm.showUploadProgress = node.showUploadProgress !== 0
   nodeForm.progressTarget = node.progressTarget
-  nodeForm.requirements = [{ requirementName: '文件', description: '', sortOrder: 0 }]
   issuedFiles.value = []
   if (node.nodeType === 'FILE' && node.itemId) {
     const item = await apiGet<DocItem>(`/doc-items/${node.itemId}`)
     nodeForm.fileType = item.fileType || node.fileType || guessFileType(node.nodeName)
     editingFileType.value = nodeForm.fileType
     nodeForm.docYear = item.docYear || node.docYear || currentYear
-    nodeForm.businessType = item.businessType || node.businessType || 'ISSUED'
-    nodeForm.submitterMode = item.submitterMode || 'SINGLE'
-    nodeForm.workshopUploadEnabled = Boolean(item.workshopUploadEnabled)
-    nodeForm.uploadDeadline = item.uploadDeadline || ''
-    nodeForm.visibleWorkshopIds = item.visibleWorkshopIds || []
     editingBodyAttachment.value = item.issuedAttachments?.[0]
-    nodeForm.requirements = item.requirements?.length
-      ? item.requirements.map((requirement, index) => ({
-          id: requirement.id,
-          requirementName: requirement.requirementName,
-          description: requirement.description || '',
-          sortOrder: requirement.sortOrder ?? index
-        }))
-      : [{ requirementName: '文件', description: '', sortOrder: 0 }]
   }
   nodeDialogOpen.value = true
 }
 
-function addRequirement() {
-  nodeForm.requirements.push({ requirementName: '', description: '', sortOrder: nodeForm.requirements.length })
-}
-
-function removeRequirement(index: number) {
-  if (nodeForm.requirements.length === 1) {
-    ElMessage.warning('至少保留一个收集项')
-    return
-  }
-  nodeForm.requirements.splice(index, 1)
+function handleFolderScopeModeChange(mode: string | number | boolean | undefined) {
+  if (mode === 'SECTION') nodeForm.workshopDeptId = null
 }
 
 async function submitNode() {
@@ -538,6 +519,11 @@ async function submitNode() {
     ElMessage.warning('请输入大于 0 的完成目标数')
     return
   }
+  if (nodeForm.nodeType === 'FOLDER' && isInternalModule.value
+    && folderScopeMode.value === 'WORKSHOP' && !nodeForm.workshopDeptId) {
+    ElMessage.warning('请选择车间')
+    return
+  }
   const body = {
     sectionDeptId: deptId.value,
     parentId: nodeForm.parentId,
@@ -547,16 +533,11 @@ async function submitNode() {
     docYear: nodeForm.docYear,
     contentHtml: '',
     fileType: nodeForm.fileType,
-    businessType: 'ISSUED',
-    submitterMode: 'SINGLE',
+    workshopDeptId: nodeForm.nodeType === 'FOLDER' && isInternalModule.value ? nodeForm.workshopDeptId : null,
     showUploadProgress: nodeForm.nodeType === 'FOLDER' && isInternalModule.value && nodeForm.showUploadProgress,
     progressTarget: nodeForm.nodeType === 'FOLDER' && isInternalModule.value && nodeForm.showUploadProgress
       ? nodeForm.progressTarget
-      : null,
-    uploadDeadline: null,
-    workshopUploadEnabled: false,
-    visibleWorkshopIds: [],
-    requirements: []
+      : null
   }
   const treeStateBeforeSave = captureTreeState([nodeForm.parentId])
   let changedNode: DocNode | undefined
@@ -604,8 +585,6 @@ function buildFileForm(file: UploadRawFile) {
   form.append('docYear', String(nodeForm.docYear))
   form.append('moduleType', moduleType.value)
   form.append('fileType', nodeForm.fileType || 'OTHER')
-  form.append('workshopUploadEnabled', 'false')
-  form.append('submitterMode', 'SINGLE')
   form.append('file', file)
   return form
 }

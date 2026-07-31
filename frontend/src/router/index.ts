@@ -9,22 +9,22 @@ import OrgHomeRedirectView from '../views/OrgHomeRedirectView.vue'
 import OrgFilesView from '../views/OrgFilesView.vue'
 import DocRecycleBinView from '../views/DocRecycleBinView.vue'
 import DocItemDetailView from '../views/DocItemDetailView.vue'
-import DocCategorySettingsView from '../views/DocCategorySettingsView.vue'
 import UsersView from '../views/UsersView.vue'
 import ApprovalView from '../views/ApprovalView.vue'
-import DeptView from '../views/DeptView.vue'
-import DeptDetailView from '../views/DeptDetailView.vue'
-import RolesView from '../views/RolesView.vue'
-import PermissionMatrixView from '../views/PermissionMatrixView.vue'
-import LogsView from '../views/LogsView.vue'
-import StorageView from '../views/StorageView.vue'
-import SettingsView from '../views/SettingsView.vue'
 
 const RETIRED_CONSOLE_PATHS = new Set([
   '/console/personal',
   '/console/doc-root-folders',
   '/console/repair-project-templates',
-  '/personal'
+  '/personal',
+  '/console/doc-categories',
+  '/console/depts',
+  '/depts',
+  '/roles',
+  '/permission-matrix',
+  '/logs',
+  '/storage',
+  '/settings'
 ])
 
 const router = createRouter({
@@ -52,20 +52,10 @@ const router = createRouter({
         { path: 'rules/:deptId/recycle-bin', name: 'rules-recycle-bin', component: DocRecycleBinView, meta: { moduleBase: 'rules', moduleType: 'RULES' } },
         { path: 'rules/:deptId/items/:itemId', name: 'rules-item-detail', component: DocItemDetailView, meta: { moduleBase: 'rules', moduleType: 'RULES' } },
         { path: 'console', redirect: '/console/users' },
-        { path: 'console/doc-categories', component: DocCategorySettingsView },
-        { path: 'console/depts', component: DeptView },
-        { path: 'console/depts/:id', component: DeptDetailView },
         { path: 'console/users', component: UsersView },
         { path: 'console/approvals', component: ApprovalView },
-        { path: 'depts', redirect: '/console/depts' },
-        { path: 'depts/:id', redirect: (to) => `/console/depts/${to.params.id}` },
         { path: 'approvals', redirect: '/console/approvals' },
-        { path: 'users', redirect: '/console/users' },
-        { path: 'roles', component: RolesView },
-        { path: 'permission-matrix', component: PermissionMatrixView },
-        { path: 'logs', component: LogsView },
-        { path: 'storage', component: StorageView },
-        { path: 'settings', component: SettingsView }
+        { path: 'users', redirect: '/console/users' }
       ]
     }
   ]
@@ -99,12 +89,16 @@ router.beforeEach(async (to) => {
   if (auth.isAuthenticated && to.path === '/login') {
     return '/dashboard'
   }
-  const canAccessConsole = Boolean(auth.user?.isSuperAdmin || auth.user?.admin)
-  if (RETIRED_CONSOLE_PATHS.has(to.path)) {
-    return canAccessConsole ? '/console/users' : '/dashboard'
+  const canAccessConsole = auth.user?.identityType === 'SUPER_ADMIN'
+  if (auth.user?.identityType === 'WORKSHOP_USER'
+    && ['internal-recycle-bin', 'rules-recycle-bin'].includes(to.name as string)) {
+    return '/internal'
+  }
+  if (RETIRED_CONSOLE_PATHS.has(to.path) || to.path.startsWith('/console/depts/')) {
+    return canAccessConsole ? '/console/users' : '/internal'
   }
   if (to.path.startsWith('/console') && !canAccessConsole) {
-    return '/dashboard'
+    return '/internal'
   }
   return true
 })

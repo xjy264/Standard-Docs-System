@@ -8,6 +8,7 @@ export interface LoginUser {
   deptId?: number
   isSuperAdmin?: boolean
   admin?: boolean
+  identityType: 'SUPER_ADMIN' | 'SECTION_USER' | 'WORKSHOP_USER'
 }
 
 export const useAuthStore = defineStore('auth', {
@@ -18,7 +19,7 @@ export const useAuthStore = defineStore('auth', {
   }),
   getters: {
     isAuthenticated: (state) => Boolean(state.user),
-    hasPermission: (state) => (code: string) => Boolean(state.user?.isSuperAdmin) || state.permissions.includes('*') || state.permissions.includes(code)
+    hasPermission: (state) => (code: string) => state.user?.identityType === 'SUPER_ADMIN' || state.permissions.includes('*') || state.permissions.includes(code)
   },
   actions: {
     setSession(user: LoginUser, permissions: string[]) {

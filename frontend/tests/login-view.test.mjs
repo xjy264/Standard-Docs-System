@@ -59,14 +59,15 @@ test('module layout puts home in the top left and removes sidebar home', () => {
   assert.doesNotMatch(layoutView, /<el-menu-item\s+index="\/dashboard">首页<\/el-menu-item>/)
 })
 
-test('console is visible only to administrators and contains only organization and user management', () => {
+test('console is visible only to super administrators and contains only user management and approvals', () => {
   assert.match(layoutView, /v-if="canAccessConsole"[\s\S]*router\.push\('\/console\/users'\)[\s\S]*控制台/)
-  assert.match(layoutView, /const canAccessConsole = computed\(\(\) => Boolean\(auth\.user\?\.isSuperAdmin \|\| auth\.user\?\.admin\)\)/)
+  assert.match(layoutView, /const canAccessConsole = computed\(\(\) => auth\.user\?\.identityType === 'SUPER_ADMIN'\)/)
   assert.doesNotMatch(layoutView, />个人空间</)
   assert.doesNotMatch(layoutView, />资料目录设置</)
   assert.doesNotMatch(layoutView, />大修模板库</)
-  assert.match(layoutView, />组织管理</)
+  assert.doesNotMatch(layoutView, />组织管理</)
   assert.match(layoutView, /<el-menu-item index="\/console\/users">用户管理<\/el-menu-item>/)
+  assert.match(layoutView, /<el-menu-item index="\/console\/approvals">注册审批<\/el-menu-item>/)
 })
 
 test('router retires old console pages and redirects ordinary users away from console routes', () => {
@@ -76,8 +77,8 @@ test('router retires old console pages and redirects ordinary users away from co
   assert.doesNotMatch(routerSource, /path:\s*'console\/(personal|doc-root-folders|repair-project-templates)'/)
   assert.match(routerSource, /path:\s*'console',\s*redirect:\s*'\/console\/users'/)
   assert.match(routerSource, /RETIRED_CONSOLE_PATHS/)
-  assert.match(routerSource, /to\.path\.startsWith\('\/console'\)[\s\S]*!canAccessConsole[\s\S]*return '\/dashboard'/)
-  assert.match(routerSource, /RETIRED_CONSOLE_PATHS\.has\(to\.path\)[\s\S]*canAccessConsole\s*\?\s*'\/console\/users'\s*:\s*'\/dashboard'/)
+  assert.match(routerSource, /to\.path\.startsWith\('\/console'\)[\s\S]*!canAccessConsole[\s\S]*return '\/internal'/)
+  assert.match(routerSource, /RETIRED_CONSOLE_PATHS\.has\(to\.path\)[\s\S]*canAccessConsole\s*\?\s*'\/console\/users'\s*:\s*'\/internal'/)
 })
 
 test('module layout lists sections directly in navigation order for both modules', () => {
