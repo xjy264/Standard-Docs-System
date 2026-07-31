@@ -32,18 +32,20 @@ public class ApprovalService {
     private final SysRoleMapper roleMapper;
 
     public List<ApprovalView> pending(CurrentUser currentUser) {
+        requireSuperAdmin(currentUser);
         List<SysRegisterApproval> pending = approvalMapper.selectList(new LambdaQueryWrapper<SysRegisterApproval>()
                 .eq(SysRegisterApproval::getApprovalStatus, "PENDING")
                 .orderByDesc(SysRegisterApproval::getCreatedAt));
         pending = pending.stream()
                 .filter(approval -> "PENDING".equals(approval.getApprovalStatus()))
                 .toList();
-        return filterApprovalsByAuditScope(pending, currentUser).stream()
+        return pending.stream()
                 .map(this::toView)
                 .toList();
     }
 
     public List<ApprovalView> history(CurrentUser currentUser) {
+        requireSuperAdmin(currentUser);
         List<SysRegisterApproval> history = approvalMapper.selectList(new LambdaQueryWrapper<SysRegisterApproval>()
                 .in(SysRegisterApproval::getApprovalStatus, List.of("APPROVED", "REJECTED"))
                 .orderByDesc(SysRegisterApproval::getApprovedAt));
@@ -51,7 +53,7 @@ public class ApprovalService {
                 .filter(approval -> "APPROVED".equals(approval.getApprovalStatus())
                         || "REJECTED".equals(approval.getApprovalStatus()))
                 .toList();
-        return filterApprovalsByAuditScope(history, currentUser).stream()
+        return history.stream()
                 .map(this::toView)
                 .toList();
     }
@@ -98,8 +100,8 @@ public class ApprovalService {
     }
 
     public SysUser approve(Long id, CurrentUser currentUser) {
+        requireSuperAdmin(currentUser);
         SysRegisterApproval approval = requireApproval(id);
-        ensureCanAudit(approval, currentUser);
         approval.setApprovalStatus("APPROVED");
         approval.setApproverId(currentUser.userId());
         approval.setApprovedAt(LocalDateTime.now());
@@ -110,13 +112,12 @@ public class ApprovalService {
         user.setStatus("ENABLED");
         user.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(user);
-        assignStaffRoleIfMissing(user.getId());
         return user;
     }
 
     public SysUser reject(Long id, String reason, CurrentUser currentUser) {
+        requireSuperAdmin(currentUser);
         SysRegisterApproval approval = requireApproval(id);
-        ensureCanAudit(approval, currentUser);
         approval.setApprovalStatus("REJECTED");
         approval.setRejectReason(reason);
         approval.setApproverId(currentUser.userId());
@@ -129,6 +130,12 @@ public class ApprovalService {
         user.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(user);
         return user;
+    }
+
+    private void requireSuperAdmin(CurrentUser currentUser) {
+        if (!currentUser.superAdmin()) {
+            throw new BusinessException(403, "只有超级管理员可以审核注册申请");
+        }
     }
 
     private void ensureCanAudit(SysRegisterApproval approval, CurrentUser currentUser) {

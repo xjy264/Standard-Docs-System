@@ -26,16 +26,14 @@ public class LogController {
 
     @GetMapping("/operations")
     public ApiResponse<List<SysOperationLog>> operations() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "log:view");
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(operationLogMapper.selectList(new LambdaQueryWrapper<SysOperationLog>()
                 .orderByDesc(SysOperationLog::getCreatedAt)));
     }
 
     @GetMapping("/logins")
     public ApiResponse<List<SysLoginLog>> logins() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "log:view");
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(loginLogMapper.selectList(new LambdaQueryWrapper<SysLoginLog>()
                 .orderByDesc(SysLoginLog::getCreatedAt)));
     }

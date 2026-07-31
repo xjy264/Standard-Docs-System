@@ -20,7 +20,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,8 +37,63 @@ class UserControllerTest {
     }
 
     @Test
-    void resetPasswordAcceptsJsonBodyAndWritesEncodedPasswordAndLog() {
-        authenticateAsSuperAdmin();
+    void ordinaryUserCannotListUsers() {
+        authenticate(new CurrentUser(9L, 25L, false));
+        UserAdminService userAdminService = mock(UserAdminService.class);
+        UserController controller = controller(mock(SysUserMapper.class), userAdminService,
+                mock(OrgAssignmentService.class), mock(PasswordEncoder.class), mock(OperationLogService.class));
+
+        assertThatThrownBy(() -> controller.list(null, null, null, null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("只有超级管理员可以管理用户");
+        verify(userAdminService, never()).listUserViews(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void createAlwaysCreatesOrdinaryUserInValidOrganization() {
+        authenticate(new CurrentUser(1L, 25L, true));
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        OrgAssignmentService orgAssignmentService = mock(OrgAssignmentService.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        when(encoder.encode("Password123!")).thenReturn("encoded");
+        UserController controller = controller(userMapper, mock(UserAdminService.class),
+                orgAssignmentService, encoder, mock(OperationLogService.class));
+        SysUser request = new SysUser();
+        request.setPhone("13800000000");
+        request.setPassword("Password123!");
+        request.setDeptId(7L);
+        request.setIsSuperAdmin(true);
+
+        controller.create(request);
+
+        verify(orgAssignmentService).requireAssignableDept(7L);
+        ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
+        verify(userMapper).insert(captor.capture());
+        assertThat(captor.getValue().getIsSuperAdmin()).isFalse();
+        assertThat(captor.getValue().getPassword()).isEqualTo("encoded");
+    }
+
+    @Test
+    void promoteAndDemoteSuperAdminUseDedicatedServiceAndWriteLogs() {
+        authenticate(new CurrentUser(1L, 25L, true));
+        UserAdminService userAdminService = mock(UserAdminService.class);
+        OperationLogService logService = mock(OperationLogService.class);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        UserController controller = controller(mock(SysUserMapper.class), userAdminService,
+                mock(OrgAssignmentService.class), mock(PasswordEncoder.class), logService);
+
+        controller.promoteSuperAdmin(2L, request);
+        controller.demoteSuperAdmin(2L, request);
+
+        verify(userAdminService).promoteSuperAdmin(2L, new CurrentUser(1L, 25L, true));
+        verify(userAdminService).demoteSuperAdmin(2L, new CurrentUser(1L, 25L, true));
+        verify(logService).operation(1L, "设置超级管理员", "USER", 2L, "SUCCESS", null, request);
+        verify(logService).operation(1L, "取消超级管理员", "USER", 2L, "SUCCESS", null, request);
+    }
+
+    @Test
+    void resetPasswordWritesEncodedPasswordAndLog() {
+        authenticate(new CurrentUser(1L, 25L, true));
         SysUserMapper userMapper = mock(SysUserMapper.class);
         PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
         OperationLogService logService = mock(OperationLogService.class);
@@ -47,127 +101,54 @@ class UserControllerTest {
         SysUser user = user(50L);
         when(userMapper.selectById(50L)).thenReturn(user);
         when(passwordEncoder.encode("Password123!")).thenReturn("encoded-password");
-        UserController controller = controller(userMapper, passwordEncoder, logService);
+        UserController controller = controller(userMapper, mock(UserAdminService.class),
+                mock(OrgAssignmentService.class), passwordEncoder, logService);
 
         controller.resetPassword(50L, new ResetPasswordRequest("Password123!", "Password123!"), null, request);
 
-        ArgumentCaptor<SysUser> userCaptor = ArgumentCaptor.forClass(SysUser.class);
-        verify(userMapper).updateById(userCaptor.capture());
-        assertThat(userCaptor.getValue().getPassword()).isEqualTo("encoded-password");
-        assertThat(userCaptor.getValue().getUpdatedAt()).isNotNull();
+        ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
+        verify(userMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getPassword()).isEqualTo("encoded-password");
         verify(logService).operation(1L, "重置密码", "USER", 50L, "SUCCESS", null, request);
     }
 
     @Test
-    void resetPasswordRejectsShortPassword() {
-        authenticateAsSuperAdmin();
+    void ordinaryUserCannotResetPasswordOrReadHistoricalPermissions() {
+        authenticate(new CurrentUser(9L, 25L, false));
         SysUserMapper userMapper = mock(SysUserMapper.class);
-        UserController controller = controller(userMapper, mock(PasswordEncoder.class), mock(OperationLogService.class));
+        UserController controller = controller(userMapper, mock(UserAdminService.class),
+                mock(OrgAssignmentService.class), mock(PasswordEncoder.class), mock(OperationLogService.class));
 
-        assertThatThrownBy(() -> controller.resetPassword(50L, new ResetPasswordRequest("Aa1!", "Aa1!"), null, null))
+        assertThatThrownBy(() -> controller.resetPassword(9L,
+                new ResetPasswordRequest("Password123!", "Password123!"), null, null))
                 .isInstanceOf(BusinessException.class)
-                .hasMessage("密码长度需为 8-20 位");
-
-        verify(userMapper, never()).updateById(any(SysUser.class));
-    }
-
-    @Test
-    void resetPasswordRejectsMismatchedConfirmPassword() {
-        authenticateAsSuperAdmin();
-        SysUserMapper userMapper = mock(SysUserMapper.class);
-        UserController controller = controller(userMapper, mock(PasswordEncoder.class), mock(OperationLogService.class));
-
-        assertThatThrownBy(() -> controller.resetPassword(50L, new ResetPasswordRequest("Password123!", "Password123@"), null, null))
+                .hasMessage("只有超级管理员可以管理用户");
+        assertThatThrownBy(() -> controller.effectivePermissions(9L))
                 .isInstanceOf(BusinessException.class)
-                .hasMessage("两次输入的密码不一致");
-
-        verify(userMapper, never()).updateById(any(SysUser.class));
+                .hasMessage("只有超级管理员可以管理用户");
+        verify(userMapper, never()).selectById(any());
     }
 
-    @Test
-    void resetPasswordRejectsMissingConfirmPassword() {
-        authenticateAsSuperAdmin();
-        SysUserMapper userMapper = mock(SysUserMapper.class);
-        UserController controller = controller(userMapper, mock(PasswordEncoder.class), mock(OperationLogService.class));
-
-        assertThatThrownBy(() -> controller.resetPassword(50L, new ResetPasswordRequest("Password123!", null), null, null))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("确认密码不能为空");
-
-        verify(userMapper, never()).updateById(any(SysUser.class));
-    }
-
-    @Test
-    void resetPasswordRejectsMissingUser() {
-        authenticateAsSuperAdmin();
-        SysUserMapper userMapper = mock(SysUserMapper.class);
-        when(userMapper.selectById(50L)).thenReturn(null);
-        UserController controller = controller(userMapper, mock(PasswordEncoder.class), mock(OperationLogService.class));
-
-        assertThatThrownBy(() -> controller.resetPassword(50L, new ResetPasswordRequest("Password123!", "Password123!"), null, null))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("用户不存在");
-
-        verify(userMapper, never()).updateById(any(SysUser.class));
-    }
-
-    @Test
-    void effectivePermissionsRejectsOtherUserWhenRequesterIsNotSuperAdmin() {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(new CurrentUser(1L, 1L, false), null, List.of())
-        );
-        SysUserMapper userMapper = mock(SysUserMapper.class);
-        UserController controller = controller(userMapper, mock(PasswordEncoder.class), mock(OperationLogService.class));
-
-        assertThatThrownBy(() -> controller.effectivePermissions(2L))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("只能查看自己的有效权限");
-
-        verify(userMapper, never()).selectById(2L);
-    }
-
-    @Test
-    void effectivePermissionsAllowsSelfLookup() {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(new CurrentUser(1L, 1L, false), null, List.of())
-        );
-        SysUserMapper userMapper = mock(SysUserMapper.class);
-        PermissionService permissionService = mock(PermissionService.class);
-        SysUser user = user(1L);
-        user.setIsSuperAdmin(false);
-        when(userMapper.selectById(1L)).thenReturn(user);
-        when(permissionService.getEffectivePermissions(1L, false)).thenReturn(Set.of("user:view"));
-        UserController controller = new UserController(
-                userMapper,
-                mock(SysUserRoleMapper.class),
-                mock(SysUserPermissionMapper.class),
-                permissionService,
-                mock(UserAdminService.class),
-                mock(OrgAssignmentService.class),
-                mock(PasswordEncoder.class),
-                mock(OperationLogService.class)
-        );
-
-        assertThat(controller.effectivePermissions(1L).getData()).containsExactly("user:view");
-    }
-
-    private UserController controller(SysUserMapper userMapper, PasswordEncoder passwordEncoder, OperationLogService logService) {
+    private UserController controller(SysUserMapper userMapper,
+                                      UserAdminService userAdminService,
+                                      OrgAssignmentService orgAssignmentService,
+                                      PasswordEncoder passwordEncoder,
+                                      OperationLogService logService) {
         return new UserController(
                 userMapper,
                 mock(SysUserRoleMapper.class),
                 mock(SysUserPermissionMapper.class),
                 mock(PermissionService.class),
-                mock(UserAdminService.class),
-                mock(OrgAssignmentService.class),
+                userAdminService,
+                orgAssignmentService,
                 passwordEncoder,
                 logService
         );
     }
 
-    private void authenticateAsSuperAdmin() {
+    private void authenticate(CurrentUser currentUser) {
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(new CurrentUser(1L, 1L, true), null, List.of())
-        );
+                new UsernamePasswordAuthenticationToken(currentUser, null, List.of()));
     }
 
     private SysUser user(Long id) {

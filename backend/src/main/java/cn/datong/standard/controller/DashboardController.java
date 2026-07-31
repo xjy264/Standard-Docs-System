@@ -19,6 +19,7 @@ import cn.datong.standard.mapper.SysNotificationMapper;
 import cn.datong.standard.mapper.SysRegisterApprovalMapper;
 import cn.datong.standard.mapper.SysUserMapper;
 import cn.datong.standard.service.FixedDocNavigation;
+import cn.datong.standard.security.SecurityUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,6 +47,7 @@ public class DashboardController {
 
     @GetMapping("/stats")
     public ApiResponse<Map<String, Long>> stats() {
+        SecurityUtils.requireSuperAdmin();
         Long userCount = userMapper.selectCount(new LambdaQueryWrapper<SysUser>().eq(SysUser::getDeleted, 0));
         Long fileCount = docItemMapper.selectCount(new LambdaQueryWrapper<SysDocItem>().eq(SysDocItem::getDeleted, 0));
         Long submissionCount = submissionMapper.selectCount(new LambdaQueryWrapper<SysDocSubmission>()
@@ -75,6 +77,7 @@ public class DashboardController {
 
     @GetMapping("/section-file-tree")
     public ApiResponse<List<SectionFileTreeItem>> sectionFileTree() {
+        SecurityUtils.requireSuperAdmin();
         List<SysDept> depts = deptMapper.selectList(new LambdaQueryWrapper<SysDept>()
                 .eq(SysDept::getDeleted, 0)
                 .eq(SysDept::getStatus, "ENABLED")

@@ -38,10 +38,6 @@ public class DeptOverviewService {
         List<SysUser> users = userMapper.selectList(new LambdaQueryWrapper<SysUser>().eq(SysUser::getDeleted, 0));
         List<SysDocCategory> categories = categoryMapper.selectList(new LambdaQueryWrapper<SysDocCategory>().eq(SysDocCategory::getDeleted, 0));
         List<SysDocItem> items = itemMapper.selectList(new LambdaQueryWrapper<SysDocItem>().eq(SysDocItem::getDeleted, 0));
-        Set<Long> adminUserIds = orgAssignmentService.adminUserIds();
-        Set<Long> adminRequiredDeptIds = orgAssignmentService.assignableDepts().stream()
-                .map(SysDept::getId)
-                .collect(Collectors.toSet());
         Map<Long, List<SysUser>> usersByDept = users.stream()
                 .filter(user -> user.getDeptId() != null)
                 .collect(Collectors.groupingBy(SysUser::getDeptId));
@@ -56,18 +52,11 @@ public class DeptOverviewService {
                 .filter(dept -> !FixedDocNavigation.isDocSection(dept))
                 .sorted(Comparator.comparing(SysDept::getSortOrder, Comparator.nullsLast(Integer::compareTo)))
                 .map(dept -> toOverview(dept, usersByDept.getOrDefault(dept.getId(), List.of()),
-                        fileCountByDept.getOrDefault(dept.getId(), 0L), adminUserIds, adminRequiredDeptIds))
+                        fileCountByDept.getOrDefault(dept.getId(), 0L)))
                 .toList();
     }
 
-    private DeptOverview toOverview(SysDept dept, List<SysUser> users, long fileCount,
-                                    Set<Long> adminUserIds, Set<Long> adminRequiredDeptIds) {
-        List<String> adminNames = users.stream()
-                .filter(user -> adminUserIds.contains(user.getId()))
-                .map(this::displayName)
-                .sorted()
-                .toList();
-        boolean adminRequired = adminRequiredDeptIds.contains(dept.getId());
+    private DeptOverview toOverview(SysDept dept, List<SysUser> users, long fileCount) {
         return new DeptOverview(
                 dept.getId(),
                 dept.getParentId(),
@@ -77,9 +66,9 @@ public class DeptOverviewService {
                 dept.getStatus(),
                 users.size(),
                 fileCount,
-                adminRequired ? adminNames : List.of(),
-                adminRequired && adminNames.isEmpty(),
-                adminRequired,
+                List.of(),
+                false,
+                false,
                 FixedDocNavigation.isFixed(dept)
         );
     }

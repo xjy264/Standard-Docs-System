@@ -3,6 +3,7 @@ package cn.datong.standard.security;
 import cn.datong.standard.dto.CurrentUser;
 import cn.datong.standard.entity.SysUser;
 import cn.datong.standard.mapper.SysUserMapper;
+import cn.datong.standard.service.OrgAssignmentService;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,9 @@ class JwtAuthenticationFilterTest {
         user.setDeleted(0);
         when(jwtTokenProvider.parseUserId("token")).thenReturn(7L);
         when(userMapper.selectById(7L)).thenReturn(user);
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtTokenProvider, userMapper);
+        OrgAssignmentService orgAssignmentService = mock(OrgAssignmentService.class);
+        when(orgAssignmentService.canAssignUsers(23L)).thenReturn(true);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtTokenProvider, userMapper, orgAssignmentService);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new jakarta.servlet.http.Cookie(AuthCookies.AUTH_COOKIE, "token"));
 
@@ -59,7 +62,30 @@ class JwtAuthenticationFilterTest {
         user.setDeleted(0);
         when(jwtTokenProvider.parseUserId("token")).thenReturn(7L);
         when(userMapper.selectById(7L)).thenReturn(user);
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtTokenProvider, userMapper);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtTokenProvider, userMapper, mock(OrgAssignmentService.class));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new jakarta.servlet.http.Cookie(AuthCookies.AUTH_COOKIE, "token"));
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void rejectsUsersWhoseOrganizationIsNoLongerAssignable() throws ServletException, IOException {
+        JwtTokenProvider jwtTokenProvider = mock(JwtTokenProvider.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        OrgAssignmentService orgAssignmentService = mock(OrgAssignmentService.class);
+        SysUser user = new SysUser();
+        user.setId(7L);
+        user.setDeptId(23L);
+        user.setStatus("ENABLED");
+        user.setApprovalStatus("APPROVED");
+        user.setDeleted(0);
+        when(jwtTokenProvider.parseUserId("token")).thenReturn(7L);
+        when(userMapper.selectById(7L)).thenReturn(user);
+        when(orgAssignmentService.canAssignUsers(23L)).thenReturn(false);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtTokenProvider, userMapper, orgAssignmentService);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new jakarta.servlet.http.Cookie(AuthCookies.AUTH_COOKIE, "token"));
 

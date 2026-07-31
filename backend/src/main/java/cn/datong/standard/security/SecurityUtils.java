@@ -16,4 +16,12 @@ public final class SecurityUtils {
         }
         return currentUser;
     }
+
+    public static CurrentUser requireSuperAdmin() {
+        CurrentUser currentUser = currentUser();
+        if (!currentUser.superAdmin()) {
+            throw new BusinessException(403, "只有超级管理员可以访问后台管理");
+        }
+        return currentUser;
+    }
 }

@@ -35,15 +35,13 @@ public class RoleController {
 
     @GetMapping
     public ApiResponse<List<SysRole>> list() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:view");
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(roleMapper.selectList(new LambdaQueryWrapper<SysRole>().eq(SysRole::getDeleted, 0)));
     }
 
     @PostMapping
     public ApiResponse<SysRole> create(@RequestBody SysRole role) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        SecurityUtils.requireSuperAdmin();
         role.setIsSystem(Boolean.FALSE);
         role.setStatus("ENABLED");
         role.setCreatedAt(LocalDateTime.now());
@@ -55,8 +53,7 @@ public class RoleController {
 
     @PutMapping("/{id}")
     public ApiResponse<SysRole> update(@PathVariable Long id, @RequestBody SysRole role) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        SecurityUtils.requireSuperAdmin();
         role.setId(id);
         role.setUpdatedAt(LocalDateTime.now());
         roleMapper.updateById(role);
@@ -65,16 +62,14 @@ public class RoleController {
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        SecurityUtils.requireSuperAdmin();
         roleMapper.deleteById(id);
         return ApiResponse.success();
     }
 
     @GetMapping("/permissions")
     public ApiResponse<List<SysPermission>> permissions() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:view");
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(permissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
                 .eq(SysPermission::getStatus, "ENABLED")
                 .orderByAsc(SysPermission::getSortOrder)));
@@ -82,8 +77,7 @@ public class RoleController {
 
     @PostMapping("/{id}/permissions")
     public ApiResponse<Void> savePermissions(@PathVariable Long id, @RequestBody List<String> permissionCodes) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        SecurityUtils.requireSuperAdmin();
         rolePermissionMapper.delete(new LambdaQueryWrapper<SysRolePermission>().eq(SysRolePermission::getRoleId, id));
         for (String code : permissionCodes) {
             SysRolePermission row = new SysRolePermission();
