@@ -9,7 +9,6 @@ import cn.datong.standard.entity.SysDocCategory;
 import cn.datong.standard.entity.SysDocItem;
 import cn.datong.standard.entity.SysDocItemAttachment;
 import cn.datong.standard.entity.SysDocNode;
-import cn.datong.standard.entity.SysDocSubmission;
 import cn.datong.standard.entity.SysDocUploadRequirement;
 import cn.datong.standard.entity.SysDocItemWorkshopScope;
 import cn.datong.standard.entity.SysDocNodeWorkshopScope;
@@ -102,21 +101,21 @@ class DocWorkspaceServiceTest {
         SysDocNode childFolder = node(3L, 2L, 1L, "FOLDER", "有效文件", null, 2, 20);
         when(fx.nodeMapper.selectList(any())).thenReturn(List.of(folder, file, childFolder));
         when(fx.submissionMapper.selectCount(any())).thenReturn(3L);
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of(item(8L, null, 2L, true, "EXCEL", 2026)));
+        when(fx.itemMapper.selectList(any())).thenReturn(List.of(item(8L, null, 2L, false, "EXCEL", 2026)));
 
         List<SysDocNode> tree = fx.service.documentTree(2L);
 
         assertThat(tree).extracting(SysDocNode::getNodeName).containsExactly("技术规范");
         assertThat(tree.getFirst().getChildren()).extracting(SysDocNode::getNodeName)
                 .containsExactly("国铁集团技术规章", "有效文件");
-        assertThat(tree.getFirst().getChildren().getFirst().getSubmissionCount()).isEqualTo(3);
-        assertThat(tree.getFirst().getChildren().getFirst().getAttachmentEnabled()).isEqualTo(1);
+        assertThat(tree.getFirst().getChildren().getFirst().getSubmissionCount()).isNull();
+        assertThat(tree.getFirst().getChildren().getFirst().getAttachmentEnabled()).isZero();
         assertThat(tree.getFirst().getChildren().getFirst().getFileType()).isEqualTo("EXCEL");
         assertThat(tree.getFirst().getChildren().getFirst().getDocYear()).isEqualTo(2026);
     }
 
     @Test
-    void uploadProgressCountsOnlyUploadItemsWithRequirements() {
+    void documentTreeHidesHistoricalUploadItems() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         SysDocNode folder = node(1L, 2L, null, "FOLDER", "资料收集", null, 1, 10);
@@ -129,18 +128,16 @@ class DocWorkspaceServiceTest {
         ));
         when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
         when(fx.submissionMapper.selectCount(any())).thenReturn(0L);
-        when(fx.submissionMapper.selectList(any())).thenReturn(List.of(submission(1L, 8L, null, 2L, 5L, 5L)));
 
-        List<SysDocNode> tree = fx.service.documentTree(5L, 5L, false, 2L, "UPLOAD");
+        List<SysDocNode> tree = fx.service.documentTree(5L, 5L, false, 2L, null);
 
         SysDocNode root = tree.getFirst();
-        assertThat(root.getUploadTaskCount()).isEqualTo(1);
-        assertThat(root.getCompletedUploadTaskCount()).isEqualTo(1);
-        assertThat(root.getProgressPercent()).isEqualTo(100);
+        assertThat(root.getChildren()).isEmpty();
+        assertThat(root.getUploadTaskCount()).isNull();
     }
 
     @Test
-    void unifiedDocumentTreeCalculatesUploadProgress() {
+    void unifiedDocumentTreeExcludesUploadItemsAndKeepsIssuedFiles() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         SysDocNode folder = node(1L, 2L, null, "FOLDER", "资料目录", null, 1, 10);
@@ -153,16 +150,12 @@ class DocWorkspaceServiceTest {
         ));
         when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
         when(fx.submissionMapper.selectCount(any())).thenReturn(0L);
-        when(fx.submissionMapper.selectList(any())).thenReturn(List.of(submission(1L, 8L, null, 2L, 5L, 5L)));
 
         List<SysDocNode> tree = fx.service.documentTree(5L, 5L, false, 2L, null);
 
         SysDocNode root = tree.getFirst();
         assertThat(root.getChildren()).extracting(SysDocNode::getNodeName)
-                .containsExactly("车间成员信息表", "公示通知");
-        assertThat(root.getUploadTaskCount()).isEqualTo(1);
-        assertThat(root.getCompletedUploadTaskCount()).isEqualTo(1);
-        assertThat(root.getProgressPercent()).isEqualTo(100);
+                .containsExactly("公示通知");
     }
 
     @Test
@@ -245,7 +238,7 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void workshopDocumentTreeFlattensOwnWorkshopFolderUnderUploadFolder() {
+    void workshopDocumentTreeKeepsOwnWorkshopFolderAndHidesOtherWorkshopFolder() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
@@ -270,15 +263,68 @@ class DocWorkspaceServiceTest {
         List<SysDocNode> tree = fx.service.documentTree(20L, 5L, false, 2L, null, "INTERNAL");
 
         assertThat(tree).extracting(SysDocNode::getNodeName).containsExactly("内业资料");
-        assertThat(tree.getFirst().getChildren()).extracting(SysDocNode::getNodeName).containsExactly("检查照片");
+        assertThat(tree.getFirst().getChildren()).extracting(SysDocNode::getNodeName).containsExactly("房建车间");
+        assertThat(tree.getFirst().getChildren().getFirst().getChildren())
+                .extracting(SysDocNode::getNodeName).containsExactly("检查照片");
     }
 
     @Test
-    void workshopCanCreateFileUnderAnyInternalFolderWithoutUploadGate() {
+    void workshopTreeExcludesUploadNodesAndKeepsOnlyNecessaryAncestors() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        SysDocNode root = node(1L, 2L, null, "FOLDER", "内业资料", null, 1, 10);
+        root.setModuleType("INTERNAL");
+        SysDocNode ownFolder = node(2L, 2L, 1L, "FOLDER", "房建车间资料", null, 2, 10);
+        ownFolder.setModuleType("INTERNAL");
+        ownFolder.setWorkshopDeptId(5L);
+        SysDocNode otherFolder = node(3L, 2L, 1L, "FOLDER", "公寓车间资料", null, 2, 20);
+        otherFolder.setModuleType("INTERNAL");
+        otherFolder.setWorkshopDeptId(6L);
+        SysDocNode unassignedFolder = node(4L, 2L, 1L, "FOLDER", "待分配资料", null, 2, 30);
+        unassignedFolder.setModuleType("INTERNAL");
+        SysDocNode ownFile = node(5L, 2L, 2L, "FILE", "检查记录", 8L, 3, 10);
+        ownFile.setModuleType("INTERNAL");
+        ownFile.setWorkshopDeptId(5L);
+        SysDocNode uploadFile = node(6L, 2L, 2L, "FILE", "历史上传任务", 9L, 3, 20);
+        uploadFile.setModuleType("INTERNAL");
+        uploadFile.setWorkshopDeptId(5L);
+        SysDocItem issued = item(8L, null, 2L, false);
+        issued.setModuleType("INTERNAL");
+        SysDocItem upload = item(9L, null, 2L, true);
+        upload.setModuleType("INTERNAL");
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root, ownFolder, otherFolder, unassignedFolder, ownFile, uploadFile));
+        when(fx.itemMapper.selectList(any())).thenReturn(List.of(issued, upload));
+
+        List<SysDocNode> tree = fx.service.documentTree(20L, 5L, false, 2L, null, "INTERNAL");
+
+        assertThat(tree).extracting(SysDocNode::getNodeName).containsExactly("内业资料");
+        assertThat(tree.getFirst().getChildren()).extracting(SysDocNode::getNodeName)
+                .containsExactly("房建车间资料");
+        assertThat(tree.getFirst().getChildren().getFirst().getChildren())
+                .extracting(SysDocNode::getNodeName)
+                .containsExactly("检查记录");
+    }
+
+    @Test
+    void historicalUploadItemDetailIsUnavailableEvenToSuperAdmin() {
+        Fixtures fx = fixtures();
+        SysDocItem upload = item(9L, null, 2L, true);
+        upload.setModuleType("INTERNAL");
+        when(fx.itemMapper.selectById(9L)).thenReturn(upload);
+
+        assertThatThrownBy(() -> fx.service.item(1L, 2L, true, 9L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("资料入口不存在");
+    }
+
+    @Test
+    void workshopCanCreateFileUnderOwnAssignedInternalFolder() {
         Fixtures fx = fixtures();
         SysDocNode parent = node(10L, 2L, null, "FOLDER", "内业资料", null, 1, 10);
         parent.setModuleType("INTERNAL");
         parent.setWorkshopUploadEnabled(0);
+        parent.setWorkshopDeptId(5L);
         when(fx.nodeMapper.selectById(10L)).thenReturn(parent);
         when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
         when(fx.itemMapper.insert(any(SysDocItem.class))).thenAnswer(invocation -> {
@@ -310,6 +356,61 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
+    void workshopCannotCreateFileUnderUnassignedInternalFolder() {
+        Fixtures fx = fixtures();
+        SysDocNode parent = node(10L, 2L, null, "FOLDER", "待分配资料", null, 1, 10);
+        parent.setModuleType("INTERNAL");
+        when(fx.nodeMapper.selectById(10L)).thenReturn(parent);
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        DocNodeRequest request = new DocNodeRequest(2L, 10L, "检查记录", 0, null, false, "", "PDF", 2026,
+                null, null, null, null, null, null, null, "INTERNAL");
+
+        assertThatThrownBy(() -> fx.service.createFileNode(20L, 5L, false, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("未分配给当前车间");
+
+        verify(fx.itemMapper, never()).insert(any(SysDocItem.class));
+    }
+
+    @Test
+    void workshopCannotEditRulesFileEvenWhenLegacyScopeMatches() {
+        Fixtures fx = fixtures();
+        SysDocNode file = node(10L, 2L, 1L, "FILE", "制度", 88L, 2, 10);
+        file.setModuleType("RULES");
+        file.setWorkshopDeptId(5L);
+        when(fx.nodeMapper.selectById(10L)).thenReturn(file);
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        DocNodeRequest request = new DocNodeRequest(2L, 1L, "制度调整", 10, null, false, "", "PDF", 2026);
+
+        assertThatThrownBy(() -> fx.service.updateNode(5L, false, 10L, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("规章制度仅支持查看");
+
+        verify(fx.nodeMapper, never()).updateById(any(SysDocNode.class));
+    }
+
+    @Test
+    void workshopCanEditFileThatInheritsScopeFromAssignedFolder() {
+        Fixtures fx = fixtures();
+        SysDocNode parent = node(9L, 2L, 1L, "FOLDER", "房建车间资料", null, 2, 10);
+        parent.setModuleType("INTERNAL");
+        parent.setWorkshopDeptId(5L);
+        SysDocNode file = node(10L, 2L, 9L, "FILE", "检查记录", 88L, 3, 10);
+        file.setModuleType("INTERNAL");
+        when(fx.nodeMapper.selectById(10L)).thenReturn(file);
+        when(fx.nodeMapper.selectById(9L)).thenReturn(parent);
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        when(fx.itemMapper.selectById(88L)).thenReturn(item(88L, null, 2L, false));
+        DocNodeRequest request = new DocNodeRequest(2L, 9L, "检查记录调整", 10, null, false, "", "PDF", 2026);
+
+        fx.service.updateNode(5L, false, 10L, request);
+
+        verify(fx.nodeMapper).updateById(file);
+    }
+
+    @Test
     void createFolderIgnoresWorkshopUploadConfiguration() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
@@ -337,6 +438,21 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
+    void sectionUserCanCreateFolderAssignedToOneWorkshop() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        DocNodeRequest request = new DocNodeRequest(2L, null, "房建车间资料", 10, null, false, "", null,
+                2026, 5L, false, "INTERNAL", null);
+
+        fx.service.createFolderNode(10L, 2L, false, request);
+
+        ArgumentCaptor<SysDocNode> nodeCaptor = ArgumentCaptor.forClass(SysDocNode.class);
+        verify(fx.nodeMapper).insert(nodeCaptor.capture());
+        assertThat(nodeCaptor.getValue().getWorkshopDeptId()).isEqualTo(5L);
+    }
+
+    @Test
     void updateFolderIgnoresWorkshopUploadConfiguration() {
         Fixtures fx = fixtures();
         SysDocNode folder = node(10L, 2L, null, "FOLDER", "内业资料", null, 1, 10);
@@ -355,6 +471,111 @@ class DocWorkspaceServiceTest {
         assertThat(nodeCaptor.getValue().getWorkshopUploadEnabled()).isEqualTo(0);
         assertThat(nodeCaptor.getValue().getShowUploadProgress()).isEqualTo(0);
         verify(fx.nodeWorkshopScopeMapper, never()).insert(any(SysDocNodeWorkshopScope.class));
+    }
+
+    @Test
+    void childFolderInheritsAssignedParentWorkshop() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        SysDocNode parent = node(10L, 2L, null, "FOLDER", "房建车间资料", null, 1, 10);
+        parent.setModuleType("INTERNAL");
+        parent.setWorkshopDeptId(5L);
+        when(fx.nodeMapper.selectById(10L)).thenReturn(parent);
+        DocNodeRequest request = new DocNodeRequest(2L, 10L, "子目录", 10, null, false, "", null,
+                2026, null, false, "INTERNAL", null);
+
+        fx.service.createFolderNode(10L, 2L, false, request);
+
+        ArgumentCaptor<SysDocNode> nodeCaptor = ArgumentCaptor.forClass(SysDocNode.class);
+        verify(fx.nodeMapper).insert(nodeCaptor.capture());
+        assertThat(nodeCaptor.getValue().getWorkshopDeptId()).isEqualTo(5L);
+    }
+
+    @Test
+    void firstFolderBindingRecursivelyBindsUnassignedDescendants() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        SysDocNode root = node(10L, 2L, null, "FOLDER", "待分配资料", null, 1, 10);
+        root.setModuleType("INTERNAL");
+        SysDocNode child = node(11L, 2L, 10L, "FOLDER", "子目录", null, 2, 10);
+        child.setModuleType("INTERNAL");
+        SysDocNode file = node(12L, 2L, 11L, "FILE", "检查记录", 88L, 3, 10);
+        file.setModuleType("INTERNAL");
+        when(fx.nodeMapper.selectById(10L)).thenReturn(root);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root, child, file));
+        DocNodeRequest request = new DocNodeRequest(2L, null, "待分配资料", 10, null, false, "", null,
+                2026, 5L, false, "INTERNAL", null);
+
+        fx.service.updateNode(2L, false, 10L, request);
+
+        assertThat(root.getWorkshopDeptId()).isEqualTo(5L);
+        assertThat(child.getWorkshopDeptId()).isEqualTo(5L);
+        assertThat(file.getWorkshopDeptId()).isEqualTo(5L);
+        verify(fx.nodeMapper, times(3)).updateById(any(SysDocNode.class));
+    }
+
+    @Test
+    void firstFolderBindingRejectsConflictingDescendant() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        SysDocNode root = node(10L, 2L, null, "FOLDER", "待分配资料", null, 1, 10);
+        root.setModuleType("INTERNAL");
+        SysDocNode child = node(11L, 2L, 10L, "FOLDER", "冲突目录", null, 2, 10);
+        child.setModuleType("INTERNAL");
+        child.setWorkshopDeptId(6L);
+        when(fx.nodeMapper.selectById(10L)).thenReturn(root);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root, child));
+        DocNodeRequest request = new DocNodeRequest(2L, null, "待分配资料", 10, null, false, "", null,
+                2026, 5L, false, "INTERNAL", null);
+
+        assertThatThrownBy(() -> fx.service.updateNode(2L, false, 10L, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("子目录已绑定其他车间");
+
+        verify(fx.nodeMapper, never()).updateById(any(SysDocNode.class));
+    }
+
+    @Test
+    void boundNonEmptyFolderCannotBeReassigned() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(6L)).thenReturn(dept(6L, 0L, "公寓车间", "WORKSHOP"));
+        SysDocNode root = node(10L, 2L, null, "FOLDER", "房建车间资料", null, 1, 10);
+        root.setModuleType("INTERNAL");
+        root.setWorkshopDeptId(5L);
+        SysDocNode child = node(11L, 2L, 10L, "FILE", "检查记录", 88L, 2, 10);
+        child.setModuleType("INTERNAL");
+        child.setWorkshopDeptId(5L);
+        when(fx.nodeMapper.selectById(10L)).thenReturn(root);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root, child));
+        DocNodeRequest request = new DocNodeRequest(2L, null, "房建车间资料", 10, null, false, "", null,
+                2026, 6L, false, "INTERNAL", null);
+
+        assertThatThrownBy(() -> fx.service.updateNode(2L, false, 10L, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("目录下存在内容");
+    }
+
+    @Test
+    void emptyBoundFolderCanBeReassigned() {
+        Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(6L)).thenReturn(dept(6L, 0L, "公寓车间", "WORKSHOP"));
+        SysDocNode root = node(10L, 2L, null, "FOLDER", "房建车间资料", null, 1, 10);
+        root.setModuleType("INTERNAL");
+        root.setWorkshopDeptId(5L);
+        when(fx.nodeMapper.selectById(10L)).thenReturn(root);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root));
+        DocNodeRequest request = new DocNodeRequest(2L, null, "公寓车间资料", 10, null, false, "", null,
+                2026, 6L, false, "INTERNAL", null);
+
+        fx.service.updateNode(2L, false, 10L, request);
+
+        assertThat(root.getWorkshopDeptId()).isEqualTo(6L);
+        verify(fx.nodeMapper).updateById(root);
     }
 
     @Test
@@ -595,7 +816,7 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void createUploadFilePersistsRequirementDescription() {
+    void createFileIgnoresLegacyUploadRequirementConfiguration() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.itemMapper.insert(any(SysDocItem.class))).thenAnswer(invocation -> {
@@ -621,14 +842,14 @@ class DocWorkspaceServiceTest {
 
         fx.service.createFileNode(10L, 2L, false, request);
 
-        ArgumentCaptor<SysDocUploadRequirement> requirementCaptor = ArgumentCaptor.forClass(SysDocUploadRequirement.class);
-        verify(fx.requirementMapper).insert(requirementCaptor.capture());
-        assertThat(requirementCaptor.getValue().getRequirementName()).isEqualTo("成员信息表");
-        assertThat(requirementCaptor.getValue().getDescription()).isEqualTo("请上传盖章后的 Excel 文件");
+        ArgumentCaptor<SysDocItem> itemCaptor = ArgumentCaptor.forClass(SysDocItem.class);
+        verify(fx.itemMapper).insert(itemCaptor.capture());
+        assertThat(itemCaptor.getValue().getBusinessType()).isEqualTo("ISSUED");
+        verify(fx.requirementMapper, never()).insert(any(SysDocUploadRequirement.class));
     }
 
     @Test
-    void createFilePersistsUnifiedUploadDeadlineAndVisibleWorkshops() {
+    void createFileIgnoresLegacyDeadlineAndFileVisibilityScope() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
@@ -661,18 +882,15 @@ class DocWorkspaceServiceTest {
 
         ArgumentCaptor<SysDocItem> itemCaptor = ArgumentCaptor.forClass(SysDocItem.class);
         verify(fx.itemMapper).insert(itemCaptor.capture());
-        assertThat(itemCaptor.getValue().getBusinessType()).isEqualTo("UPLOAD");
-        assertThat(itemCaptor.getValue().getWorkshopUploadEnabled()).isEqualTo(1);
-        assertThat(itemCaptor.getValue().getUploadDeadline()).isEqualTo(deadline);
-        assertThat(itemCaptor.getValue().getVisibilityScope()).isEqualTo("SELECTED");
-        ArgumentCaptor<SysDocItemWorkshopScope> scopeCaptor = ArgumentCaptor.forClass(SysDocItemWorkshopScope.class);
-        verify(fx.itemWorkshopScopeMapper).insert(scopeCaptor.capture());
-        assertThat(scopeCaptor.getValue().getItemId()).isEqualTo(88L);
-        assertThat(scopeCaptor.getValue().getWorkshopDeptId()).isEqualTo(5L);
+        assertThat(itemCaptor.getValue().getBusinessType()).isEqualTo("ISSUED");
+        assertThat(itemCaptor.getValue().getWorkshopUploadEnabled()).isZero();
+        assertThat(itemCaptor.getValue().getUploadDeadline()).isNull();
+        assertThat(itemCaptor.getValue().getVisibilityScope()).isEqualTo("ALL");
+        verify(fx.itemWorkshopScopeMapper, never()).insert(any(SysDocItemWorkshopScope.class));
     }
 
     @Test
-    void workshopDocumentTreeOnlyShowsVisibleFiles() {
+    void workshopDocumentTreeIgnoresLegacyFileVisibilityScope() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
@@ -690,26 +908,7 @@ class DocWorkspaceServiceTest {
 
         List<SysDocNode> tree = fx.service.documentTree(20L, 5L, false, 2L, null);
 
-        assertThat(tree).extracting(SysDocNode::getNodeName).containsExactly("通知");
-        assertThat(tree.getFirst().getChildren()).extracting(SysDocNode::getNodeName).containsExactly("可见文件");
-    }
-
-    @Test
-    void workshopSubmissionRejectsAfterDeadline() {
-        Fixtures fx = fixtures();
-        SysDocItem item = item(8L, 6L, true);
-        item.setWorkshopUploadEnabled(1);
-        item.setUploadDeadline(LocalDateTime.now().minusMinutes(1));
-        when(fx.itemMapper.selectById(8L)).thenReturn(item);
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("合同.pdf");
-
-        assertThatThrownBy(() -> fx.service.submit(20L, 5L, 8L, null, List.of(file)))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("已超过上传截止时间");
+        assertThat(tree).isEmpty();
     }
 
     @Test
@@ -890,10 +1089,9 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void sectionAdminCanCreateOwnRootFolder() {
+    void sectionUserCanCreateOwnRootFolder() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
-        when(fx.orgAssignmentService.adminUserIds()).thenReturn(java.util.Set.of(10L));
         DocNodeRequest request = new DocNodeRequest(2L, null, "年度资料", 20, null, false, "", null, 2028);
 
         fx.service.createFolderNode(10L, 2L, false, request);
@@ -907,27 +1105,15 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void normalSectionUserCannotCreateRootFolder() {
+    void sectionUserCanCreateOtherSectionRootFolder() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
-        when(fx.orgAssignmentService.adminUserIds()).thenReturn(java.util.Set.of());
-        DocNodeRequest request = new DocNodeRequest(2L, null, "年度资料", 20, null, false, "", null, null);
-
-        assertThatThrownBy(() -> fx.service.createFolderNode(10L, 2L, false, request))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("只有科室管理员可以新建最高级文件夹");
-    }
-
-    @Test
-    void sectionAdminCannotCreateOtherSectionRootFolder() {
-        Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(3L)).thenReturn(dept(3L, 1L, "技术科", "SECTION"));
-        when(fx.orgAssignmentService.adminUserIds()).thenReturn(java.util.Set.of(10L));
-        DocNodeRequest request = new DocNodeRequest(3L, null, "年度资料", 20, null, false, "", null, null);
+        DocNodeRequest request = new DocNodeRequest(3L, null, "年度资料", 20, null, false, "", null, 2028);
 
-        assertThatThrownBy(() -> fx.service.createFolderNode(10L, 2L, false, request))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("只能维护本科室资料");
+        fx.service.createFolderNode(10L, 2L, false, request);
+
+        verify(fx.nodeMapper).insert(any(SysDocNode.class));
     }
 
     @Test
@@ -969,16 +1155,17 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void sectionUserCannotCreateOtherSectionCategory() {
+    void sectionUserCanCreateOtherSectionCategory() {
         Fixtures fx = fixtures();
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.deptMapper.selectById(3L)).thenReturn(dept(3L, 1L, "技术科", "SECTION"));
         SysDocCategory request = new SysDocCategory();
         request.setSectionDeptId(3L);
         request.setCategoryName("房建大修");
 
-        assertThatThrownBy(() -> fx.service.createCategory(10L, 2L, false, request))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("只能维护本科室资料");
+        fx.service.createCategory(10L, 2L, false, request);
+
+        verify(fx.categoryMapper).insert(any(SysDocCategory.class));
     }
 
     @Test
@@ -991,292 +1178,7 @@ class DocWorkspaceServiceTest {
 
         assertThatThrownBy(() -> fx.service.createCategory(10L, 5L, false, request))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("只能维护本科室资料");
-    }
-
-    @Test
-    void workshopSubmissionRequiresAttachmentEnabled() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, false));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-
-        assertThatThrownBy(() -> fx.service.submit(20L, 5L, 8L, "{}", List.of()))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("该文件不是上传任务");
-    }
-
-    @Test
-    void workshopSubmissionUploadsAttachmentWhenEnabled() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-        when(fx.requirementMapper.selectList(any())).thenReturn(List.of(
-                requirement(70L, 8L, "合同"),
-                requirement(71L, 8L, "照片")
-        ));
-        when(fx.submissionMapper.selectById(any())).thenReturn(submission(1L, 8L, 6L, 2L, 5L, 5L));
-        when(fx.submissionMapper.insert(any(SysDocSubmission.class))).thenAnswer(invocation -> {
-            SysDocSubmission submission = invocation.getArgument(0);
-            submission.setId(1L);
-            return 1;
-        });
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of());
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of());
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of());
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(1L);
-        when(fx.attachmentMapper.selectList(any())).thenReturn(List.of());
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("合同.pdf");
-        MultipartFile image = mock(MultipartFile.class);
-        when(image.isEmpty()).thenReturn(false);
-        when(image.getOriginalFilename()).thenReturn("照片.png");
-        when(fx.storageService.upload(any(), any())).thenReturn(new StoredObject("standard-docs", "doc-submissions/test.pdf", 100L, "application/pdf"));
-
-        fx.service.submit(20L, 5L, 8L, null, List.of(70L, 71L), List.of(file, image));
-
-        verify(fx.attachmentMapper, times(2)).insert(any(cn.datong.standard.entity.SysDocAttachment.class));
-    }
-
-    @Test
-    void sectionUserCanUploadOwnSectionAttachment() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
-        when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
-        when(fx.submissionMapper.selectById(any())).thenReturn(submission(1L, 8L, 6L, 2L, null, 2L));
-        when(fx.submissionMapper.insert(any(SysDocSubmission.class))).thenAnswer(invocation -> {
-            SysDocSubmission submission = invocation.getArgument(0);
-            submission.setId(1L);
-            return 1;
-        });
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of(dept(2L, 1L, "办公室", "SECTION")));
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of(category(6L, 2L)));
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of(item(8L, 6L, true)));
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(1L);
-        when(fx.attachmentMapper.selectList(any())).thenReturn(List.of());
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("说明.docx");
-        when(fx.storageService.upload(any(), any())).thenReturn(new StoredObject("standard-docs", "doc-submissions/test.docx", 100L, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
-
-        fx.service.submit(20L, 2L, 8L, null, List.of(file));
-
-        verify(fx.submissionMapper).insert(any(SysDocSubmission.class));
-        verify(fx.attachmentMapper).insert(any(cn.datong.standard.entity.SysDocAttachment.class));
-    }
-
-    @Test
-    void singleModeBlocksSecondSubmissionFromSameWorkshop() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-        when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
-        when(fx.submissionMapper.selectCount(any())).thenReturn(1L);
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("合同.pdf");
-
-        assertThatThrownBy(() -> fx.service.submit(20L, 5L, 8L, null, List.of(file)))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("该车间已提交过该文件");
-    }
-
-    @Test
-    void multipleModeAllowsSameUserToSubmitAgain() {
-        Fixtures fx = fixtures();
-        SysDocItem item = item(8L, 6L, true);
-        item.setSubmitterMode("MULTIPLE");
-        when(fx.itemMapper.selectById(8L)).thenReturn(item);
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-        when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
-        when(fx.submissionMapper.selectCount(any())).thenReturn(1L);
-        when(fx.submissionMapper.selectById(any())).thenReturn(submission(1L, 8L, 6L, 2L, 5L, 5L));
-        when(fx.submissionMapper.insert(any(SysDocSubmission.class))).thenAnswer(invocation -> {
-            SysDocSubmission submission = invocation.getArgument(0);
-            submission.setId(1L);
-            return 1;
-        });
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of());
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of());
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of());
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(1L);
-        when(fx.attachmentMapper.selectList(any())).thenReturn(List.of());
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("合同.pdf");
-        when(fx.storageService.upload(any(), any())).thenReturn(new StoredObject("standard-docs", "doc-submissions/test.pdf", 100L, "application/pdf"));
-
-        fx.service.submit(20L, 5L, 8L, null, List.of(file));
-
-        verify(fx.submissionMapper).insert(any(SysDocSubmission.class));
-    }
-
-    @Test
-    void sectionUserCanUploadOtherSectionAttachment() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 3L));
-        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
-        when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
-        when(fx.submissionMapper.selectById(any())).thenReturn(submission(1L, 8L, 6L, 3L, null, 2L));
-        when(fx.submissionMapper.insert(any(SysDocSubmission.class))).thenAnswer(invocation -> {
-            SysDocSubmission submission = invocation.getArgument(0);
-            submission.setId(1L);
-            return 1;
-        });
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of(dept(2L, 1L, "办公室", "SECTION"), dept(3L, 1L, "技术科", "SECTION")));
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of(category(6L, 3L)));
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of(item(8L, 6L, true)));
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(1L);
-        when(fx.attachmentMapper.selectList(any())).thenReturn(List.of());
-
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("跨科室.pdf");
-        when(fx.storageService.upload(any(), any())).thenReturn(new StoredObject("standard-docs", "doc-submissions/test.pdf", 100L, "application/pdf"));
-
-        fx.service.submit(20L, 2L, 8L, null, List.of(file));
-
-        verify(fx.submissionMapper).insert(any(SysDocSubmission.class));
-        verify(fx.attachmentMapper).insert(any(cn.datong.standard.entity.SysDocAttachment.class));
-    }
-
-    @Test
-    void userWithoutDeptCanUploadAttachment() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.requirementMapper.selectList(any())).thenReturn(List.of(requirement(70L, 8L, "附件")));
-        when(fx.submissionMapper.selectById(any())).thenReturn(submission(1L, 8L, 6L, 2L, null, null));
-        when(fx.submissionMapper.insert(any(SysDocSubmission.class))).thenAnswer(invocation -> {
-            SysDocSubmission submission = invocation.getArgument(0);
-            submission.setId(1L);
-            return 1;
-        });
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of(dept(2L, 1L, "办公室", "SECTION")));
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of(category(6L, 2L)));
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of(item(8L, 6L, true)));
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(1L);
-        when(fx.attachmentMapper.selectList(any())).thenReturn(List.of());
-
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.isEmpty()).thenReturn(false);
-        when(file.getOriginalFilename()).thenReturn("无组织.pdf");
-        when(fx.storageService.upload(any(), any())).thenReturn(new StoredObject("standard-docs", "doc-submissions/test.pdf", 100L, "application/pdf"));
-
-        fx.service.submit(1L, null, 8L, null, List.of(file));
-
-        verify(fx.submissionMapper).insert(any(SysDocSubmission.class));
-        verify(fx.attachmentMapper).insert(any(cn.datong.standard.entity.SysDocAttachment.class));
-    }
-
-    @Test
-    void categorySubmissionQueryFiltersWorkshopRecords() {
-        Fixtures fx = fixtures();
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-        SysDocSubmission own = submission(1L, 8L, 6L, 2L, 5L, 5L);
-        when(fx.submissionMapper.selectList(any())).thenReturn(List.of(own));
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of());
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of());
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of());
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(0L);
-
-        assertThat(fx.service.submissions(20L, 5L, false, 6L)).containsExactly(own);
-    }
-
-    @Test
-    void itemSubmissionQueryAllowsWorkshopToSeeSingleModeStatus() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        when(fx.categoryMapper.selectById(6L)).thenReturn(category(6L, 2L));
-        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
-        SysDocSubmission status = submission(1L, 8L, 6L, 2L, 5L, 5L);
-        when(fx.submissionMapper.selectList(any())).thenReturn(List.of(status));
-        when(fx.deptMapper.selectList(any())).thenReturn(List.of());
-        when(fx.userMapper.selectList(any())).thenReturn(List.of());
-        when(fx.categoryMapper.selectList(any())).thenReturn(List.of());
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of());
-        when(fx.attachmentMapper.selectCount(any())).thenReturn(1L);
-
-        List<SysDocSubmission> result = fx.service.itemSubmissions(21L, 5L, false, 8L);
-
-        assertThat(result).containsExactly(status);
-        assertThat(status.getAttachments()).isEmpty();
-        assertThat(status.getDownloadAllowed()).isFalse();
-    }
-
-    @Test
-    void multipleModeOwnerCanDeleteOwnSubmission() {
-        Fixtures fx = fixtures();
-        SysDocItem item = item(8L, 6L, true);
-        item.setSubmitterMode("MULTIPLE");
-        when(fx.itemMapper.selectById(8L)).thenReturn(item);
-        SysDocSubmission submission = submission(1L, 8L, 6L, 2L, 5L, 5L);
-        submission.setUploadUserId(20L);
-        when(fx.submissionMapper.selectById(1L)).thenReturn(submission);
-
-        fx.service.deleteSubmission(20L, 5L, false, 1L);
-
-        verify(fx.submissionMapper).softDeleteById(eqLong(1L), eqLong(20L), any(LocalDateTime.class));
-        verify(fx.attachmentMapper).softDeleteBySubmissionId(eqLong(1L), eqLong(20L), any(LocalDateTime.class));
-    }
-
-    @Test
-    void workshopAdminCanDeleteSameWorkshopMultipleModeSubmission() {
-        Fixtures fx = fixtures();
-        SysDocItem item = item(8L, 6L, true);
-        item.setSubmitterMode("MULTIPLE");
-        when(fx.itemMapper.selectById(8L)).thenReturn(item);
-        SysDocSubmission submission = submission(1L, 8L, 6L, 2L, 5L, 5L);
-        submission.setUploadUserId(20L);
-        when(fx.submissionMapper.selectById(1L)).thenReturn(submission);
-        when(fx.orgAssignmentService.adminUserIds()).thenReturn(Set.of(40L));
-
-        fx.service.deleteSubmission(40L, 5L, false, 1L);
-
-        verify(fx.submissionMapper).softDeleteById(eqLong(1L), eqLong(40L), any(LocalDateTime.class));
-        verify(fx.attachmentMapper).softDeleteBySubmissionId(eqLong(1L), eqLong(40L), any(LocalDateTime.class));
-    }
-
-    @Test
-    void singleModeWorkshopUserCannotDeleteSubmission() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        SysDocSubmission submission = submission(1L, 8L, 6L, 2L, 5L, 5L);
-        submission.setUploadUserId(20L);
-        when(fx.submissionMapper.selectById(1L)).thenReturn(submission);
-
-        assertThatThrownBy(() -> fx.service.deleteSubmission(20L, 5L, false, 1L))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("无权删除上传记录");
-    }
-
-    @Test
-    void sectionManagerCanDeleteSingleModeSubmissionForCorrection() {
-        Fixtures fx = fixtures();
-        when(fx.itemMapper.selectById(8L)).thenReturn(item(8L, 6L, true));
-        SysDocSubmission submission = submission(1L, 8L, 6L, 2L, 5L, 5L);
-        submission.setUploadUserId(20L);
-        when(fx.submissionMapper.selectById(1L)).thenReturn(submission);
-
-        fx.service.deleteSubmission(30L, 2L, false, 1L);
-
-        verify(fx.submissionMapper).softDeleteById(eqLong(1L), eqLong(30L), any(LocalDateTime.class));
-        verify(fx.attachmentMapper).softDeleteBySubmissionId(eqLong(1L), eqLong(30L), any(LocalDateTime.class));
+                .hasMessageContaining("只有科室用户或超级管理员可以维护资料");
     }
 
     @Test
@@ -1293,6 +1195,50 @@ class DocWorkspaceServiceTest {
         fx.service.addItemAttachments(20L, 2L, false, 9L, List.of(file));
 
         verify(fx.itemAttachmentMapper).insert(any(cn.datong.standard.entity.SysDocItemAttachment.class));
+    }
+
+    @Test
+    void workshopUserCanUploadAttachmentToOwnAssignedFile() {
+        Fixtures fx = fixtures();
+        SysDocItem item = item(9L, null, 2L, false);
+        item.setModuleType("INTERNAL");
+        SysDocNode fileNode = node(20L, 2L, 10L, "FILE", "检查记录", 9L, 2, 10);
+        fileNode.setModuleType("INTERNAL");
+        fileNode.setWorkshopDeptId(5L);
+        when(fx.itemMapper.selectById(9L)).thenReturn(item);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(fileNode));
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+        when(fx.itemAttachmentMapper.selectList(any())).thenReturn(List.of());
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getOriginalFilename()).thenReturn("检查记录.pdf");
+        when(fx.storageService.upload(any(), any())).thenReturn(
+                new StoredObject("standard-docs", "doc-items/workshop.pdf", 100L, "application/pdf"));
+
+        fx.service.addItemAttachments(20L, 5L, false, 9L, List.of(file));
+
+        verify(fx.itemAttachmentMapper).insert(any(SysDocItemAttachment.class));
+    }
+
+    @Test
+    void workshopUserCannotReadOtherWorkshopAttachment() {
+        Fixtures fx = fixtures();
+        SysDocItemAttachment attachment = itemAttachment(12L, 9L, "检查记录.pdf", "doc-items/other.pdf");
+        SysDocItem item = item(9L, null, 2L, false);
+        item.setModuleType("INTERNAL");
+        SysDocNode fileNode = node(20L, 2L, 10L, "FILE", "检查记录", 9L, 2, 10);
+        fileNode.setModuleType("INTERNAL");
+        fileNode.setWorkshopDeptId(6L);
+        when(fx.itemAttachmentMapper.selectById(12L)).thenReturn(attachment);
+        when(fx.itemMapper.selectById(9L)).thenReturn(item);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(fileNode));
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+
+        assertThatThrownBy(() -> fx.service.requireItemAttachment(20L, 5L, false, 12L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("无权查看该文件");
     }
 
     @Test
@@ -1371,7 +1317,7 @@ class DocWorkspaceServiceTest {
         assertThatThrownBy(() -> fx.service.restoreNode(2L, false, 9L, 11L))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("目标目录下已存在同名文件");
-        verify(fx.nodeMapper, never()).restoreFileNode(anyLong(), anyLong(), any());
+        verify(fx.nodeMapper, never()).restoreFileNode(anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -1387,8 +1333,25 @@ class DocWorkspaceServiceTest {
 
         fx.service.restoreNode(2L, false, 9L, 11L);
 
-        verify(fx.nodeMapper).restoreFileNode(9L, 11L, 2);
+        verify(fx.nodeMapper).restoreFileNode(9L, 11L, 2, null);
         verify(fx.itemMapper).restoreById(88L);
+    }
+
+    @Test
+    void restoreFileInheritsTargetFolderWorkshopScope() {
+        Fixtures fx = fixtures();
+        SysDocNode deleted = node(9L, 2L, 5L, "FILE", "通知", 88L, 2, 10);
+        deleted.setDeleted(1);
+        SysDocNode target = node(11L, 2L, null, "FOLDER", "房建车间目录", null, 1, 10);
+        target.setWorkshopDeptId(5L);
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.nodeMapper.selectIncludingDeleted(9L)).thenReturn(deleted);
+        when(fx.nodeMapper.selectById(11L)).thenReturn(target);
+        when(fx.nodeMapper.selectCount(any())).thenReturn(0L);
+
+        fx.service.restoreNode(2L, false, 9L, 11L);
+
+        verify(fx.nodeMapper).restoreFileNode(9L, 11L, 2, 5L);
     }
 
     @Test
@@ -1590,19 +1553,6 @@ class DocWorkspaceServiceTest {
         item.setSortOrder(sortOrder);
         item.setDeleted(0);
         return item;
-    }
-
-    private SysDocSubmission submission(Long id, Long itemId, Long categoryId, Long sectionDeptId, Long workshopDeptId, Long submitterDeptId) {
-        SysDocSubmission submission = new SysDocSubmission();
-        submission.setId(id);
-        submission.setItemId(itemId);
-        submission.setCategoryId(categoryId);
-        submission.setSectionDeptId(sectionDeptId);
-        submission.setWorkshopDeptId(workshopDeptId);
-        submission.setSubmitterDeptId(submitterDeptId);
-        submission.setUploadUserId(20L);
-        submission.setDeleted(0);
-        return submission;
     }
 
     private SysDocItemAttachment itemAttachment(Long id, Long itemId, String originalFileName, String storagePath) {

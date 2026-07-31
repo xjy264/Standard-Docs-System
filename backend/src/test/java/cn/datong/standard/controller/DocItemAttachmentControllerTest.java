@@ -10,15 +10,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-class DocSubmissionControllerTest {
+class DocItemAttachmentControllerTest {
 
     @AfterEach
     void clearSecurityContext() {
@@ -28,7 +32,7 @@ class DocSubmissionControllerTest {
     @Test
     void previewItemAttachmentSupportsImageInlinePreview() {
         DocWorkspaceService docWorkspaceService = mock(DocWorkspaceService.class);
-        DocSubmissionController controller = new DocSubmissionController(docWorkspaceService, mock(FileStorageService.class));
+        DocItemAttachmentController controller = new DocItemAttachmentController(docWorkspaceService, mock(FileStorageService.class));
         CurrentUser currentUser = new CurrentUser(1L, 2L, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(currentUser, null, List.of()));
@@ -49,7 +53,7 @@ class DocSubmissionControllerTest {
     @Test
     void previewItemAttachmentReturnsOnlyOfficeConfigWhenOfficePreviewEnabled() {
         DocWorkspaceService docWorkspaceService = mock(DocWorkspaceService.class);
-        DocSubmissionController controller = new DocSubmissionController(docWorkspaceService, mock(FileStorageService.class));
+        DocItemAttachmentController controller = new DocItemAttachmentController(docWorkspaceService, mock(FileStorageService.class));
         ReflectionTestUtils.setField(controller, "onlyOfficeEnabled", true);
         ReflectionTestUtils.setField(controller, "onlyOfficeUrl", "http://localhost:8082");
         CurrentUser currentUser = new CurrentUser(1L, 2L, true);
@@ -74,7 +78,7 @@ class DocSubmissionControllerTest {
     @Test
     void previewItemAttachmentDoesNotInlineSvgImages() {
         DocWorkspaceService docWorkspaceService = mock(DocWorkspaceService.class);
-        DocSubmissionController controller = new DocSubmissionController(docWorkspaceService, mock(FileStorageService.class));
+        DocItemAttachmentController controller = new DocItemAttachmentController(docWorkspaceService, mock(FileStorageService.class));
         CurrentUser currentUser = new CurrentUser(1L, 2L, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(currentUser, null, List.of()));
@@ -89,5 +93,39 @@ class DocSubmissionControllerTest {
 
         assertThat(response.getData().previewType()).isEqualTo("UNSUPPORTED");
         assertThat(response.getData().url()).isNull();
+    }
+
+    @Test
+    void publicControllersExposeOnlyOrdinaryFileAttachmentRoutes() {
+        List<String> routes = Stream.of(DocItemController.class, DocCategoryController.class, DocItemAttachmentController.class)
+                .flatMap(type -> Arrays.stream(type.getDeclaredMethods()).map(method -> {
+                    RequestMapping classMapping = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping.class);
+                    RequestMapping methodMapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
+                    if (methodMapping == null || methodMapping.path().length == 0 && methodMapping.value().length == 0) {
+                        return "";
+                    }
+                    String base = classMapping == null ? "" : firstPath(classMapping);
+                    return base + firstPath(methodMapping);
+                }))
+                .filter(route -> !route.isBlank())
+                .toList();
+
+        assertThat(routes).noneMatch(route -> route.contains("submissions")
+                || route.contains("my-submission")
+                || route.contains("doc-attachments"));
+        assertThat(routes).contains(
+                "/api/doc-item-attachments/{id}/download",
+                "/api/doc-item-attachments/{id}/preview",
+                "/api/doc-item-attachments/{id}/inline",
+                "/api/doc-item-attachments/{id}/ticket-download",
+                "/api/doc-item-attachments/{id}"
+        );
+    }
+
+    private String firstPath(RequestMapping mapping) {
+        if (mapping.path().length > 0) {
+            return mapping.path()[0];
+        }
+        return mapping.value().length > 0 ? mapping.value()[0] : "";
     }
 }

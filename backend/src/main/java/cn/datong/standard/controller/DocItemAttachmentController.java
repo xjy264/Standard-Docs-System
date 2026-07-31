@@ -3,9 +3,7 @@ package cn.datong.standard.controller;
 import cn.datong.standard.common.ApiResponse;
 import cn.datong.standard.dto.CurrentUser;
 import cn.datong.standard.dto.DocAttachmentPreview;
-import cn.datong.standard.entity.SysDocAttachment;
 import cn.datong.standard.entity.SysDocItemAttachment;
-import cn.datong.standard.entity.SysDocSubmission;
 import cn.datong.standard.security.SecurityUtils;
 import cn.datong.standard.service.AttachmentAccessTicketService;
 import cn.datong.standard.service.DocWorkspaceService;
@@ -26,7 +24,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 @RestController
-public class DocSubmissionController {
+public class DocItemAttachmentController {
     private final DocWorkspaceService docWorkspaceService;
     private final FileStorageService storageService;
     private final AttachmentAccessTicketService ticketService;
@@ -35,37 +33,17 @@ public class DocSubmissionController {
     @Value("${app.office.document-server-url:}")
     private String onlyOfficeUrl;
 
-    public DocSubmissionController(DocWorkspaceService docWorkspaceService, FileStorageService storageService) {
+    public DocItemAttachmentController(DocWorkspaceService docWorkspaceService, FileStorageService storageService) {
         this(docWorkspaceService, storageService, new AttachmentAccessTicketService(null));
     }
 
     @Autowired
-    public DocSubmissionController(DocWorkspaceService docWorkspaceService,
-                                   FileStorageService storageService,
-                                   AttachmentAccessTicketService ticketService) {
+    public DocItemAttachmentController(DocWorkspaceService docWorkspaceService,
+                                       FileStorageService storageService,
+                                       AttachmentAccessTicketService ticketService) {
         this.docWorkspaceService = docWorkspaceService;
         this.storageService = storageService;
         this.ticketService = ticketService;
-    }
-
-    @GetMapping("/api/submissions/{id}")
-    public ApiResponse<SysDocSubmission> detail(@PathVariable Long id) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        return ApiResponse.success(docWorkspaceService.detail(currentUser.userId(), currentUser.deptId(), currentUser.superAdmin(), id));
-    }
-
-    @DeleteMapping("/api/submissions/{id}")
-    public ApiResponse<Void> deleteSubmission(@PathVariable Long id) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        docWorkspaceService.deleteSubmission(currentUser.userId(), currentUser.deptId(), currentUser.superAdmin(), id);
-        return ApiResponse.success();
-    }
-
-    @GetMapping("/api/doc-attachments/{id}/download")
-    public void download(@PathVariable Long id, HttpServletResponse response) throws Exception {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        SysDocAttachment attachment = docWorkspaceService.requireAttachment(currentUser.userId(), currentUser.deptId(), currentUser.superAdmin(), id);
-        downloadObject(response, attachment.getMimeType(), attachment.getOriginalFileName(), attachment.getStorageBucket(), attachment.getStoragePath());
     }
 
     @GetMapping("/api/doc-item-attachments/{id}/download")

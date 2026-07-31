@@ -128,7 +128,7 @@ public class DocWorkspaceService {
         String normalizedModuleType = normalizeModuleType(moduleType);
         requireSectionModule(sectionDeptId, normalizedModuleType);
         boolean restrictWorkshopNodes = MODULE_INTERNAL.equals(normalizedModuleType)
-                && !canManageSection(userDeptId, superAdmin, sectionDeptId)
+                && !superAdmin
                 && isWorkshop(userDeptId);
         List<SysDocNode> nodes = Objects.requireNonNullElse(nodeMapper.selectList(new LambdaQueryWrapper<SysDocNode>()
                 .eq(SysDocNode::getSectionDeptId, sectionDeptId)
@@ -144,12 +144,8 @@ public class DocWorkspaceService {
                         || normalizedBusinessType == null
                         || normalizedBusinessType.equalsIgnoreCase(node.getBusinessType()))
                 .filter(node -> !"FILE".equalsIgnoreCase(node.getNodeType())
-                        || canViewItemNode(userDeptId, superAdmin, node))
-                .filter(node -> !restrictWorkshopNodes
-                        || node.getWorkshopDeptId() == null
-                        || Objects.equals(node.getWorkshopDeptId(), userDeptId))
+                        || !"UPLOAD".equalsIgnoreCase(node.getBusinessType()))
                 .toList();
-        fillCompletionProgress(nodes, normalizedModuleType);
         Map<Long, SysDocNode> nodeMap = nodes.stream()
                 .peek(node -> node.setChildren(new ArrayList<>()))
                 .collect(Collectors.toMap(SysDocNode::getId, Function.identity(), (a, b) -> a));
@@ -162,31 +158,41 @@ public class DocWorkspaceService {
             }
         }
         roots = reshapeWorkshopTree(userDeptId, restrictWorkshopNodes, roots);
-        if (normalizedBusinessType == null || "UPLOAD".equals(normalizedBusinessType)) {
-            Set<Long> completedItemIds = completedUploadItemIds(userId, userDeptId, superAdmin, sectionDeptId);
-            roots.forEach(root -> fillUploadProgress(root, completedItemIds));
-        }
+        fillCompletionProgress(flattenTree(roots), normalizedModuleType);
         return roots;
+    }
+
+    private List<SysDocNode> flattenTree(List<SysDocNode> roots) {
+        List<SysDocNode> nodes = new ArrayList<>();
+        for (SysDocNode root : roots) {
+            nodes.add(root);
+            nodes.addAll(flattenTree(root.getChildren()));
+        }
+        return nodes;
     }
 
     private List<SysDocNode> reshapeWorkshopTree(Long userDeptId, boolean restrictWorkshopNodes, List<SysDocNode> roots) {
         if (!restrictWorkshopNodes) {
             return roots;
         }
-        return flattenOwnWorkshopFolders(roots, userDeptId);
+        return pruneWorkshopTree(roots, userDeptId, null);
     }
 
-    private List<SysDocNode> flattenOwnWorkshopFolders(List<SysDocNode> nodes, Long workshopDeptId) {
+    private List<SysDocNode> pruneWorkshopTree(List<SysDocNode> nodes, Long workshopDeptId, Long inheritedWorkshopDeptId) {
         List<SysDocNode> result = new ArrayList<>();
         for (SysDocNode node : nodes) {
-            node.setChildren(flattenOwnWorkshopFolders(node.getChildren(), workshopDeptId));
-            if ("FOLDER".equalsIgnoreCase(node.getNodeType()) && node.getWorkshopDeptId() != null) {
-                if (Objects.equals(node.getWorkshopDeptId(), workshopDeptId)) {
-                    result.addAll(node.getChildren());
-                }
+            Long ownWorkshopDeptId = node.getWorkshopDeptId();
+            if (inheritedWorkshopDeptId != null && ownWorkshopDeptId != null
+                    && !Objects.equals(inheritedWorkshopDeptId, ownWorkshopDeptId)) {
                 continue;
             }
-            if (node.getWorkshopDeptId() == null || Objects.equals(node.getWorkshopDeptId(), workshopDeptId)) {
+            Long effectiveWorkshopDeptId = ownWorkshopDeptId == null ? inheritedWorkshopDeptId : ownWorkshopDeptId;
+            if (effectiveWorkshopDeptId != null && !Objects.equals(effectiveWorkshopDeptId, workshopDeptId)) {
+                continue;
+            }
+            node.setChildren(pruneWorkshopTree(node.getChildren(), workshopDeptId, effectiveWorkshopDeptId));
+            if (Objects.equals(effectiveWorkshopDeptId, workshopDeptId)
+                    || "FOLDER".equalsIgnoreCase(node.getNodeType()) && !node.getChildren().isEmpty()) {
                 result.add(node);
             }
         }
@@ -205,6 +211,7 @@ public class DocWorkspaceService {
         node.setDocYear(resolveFolderDocYear(request.parentId(), request.docYear()));
         node.setSortOrder(request.sortOrder() == null ? 0 : request.sortOrder());
         node.setLevel(placement.level());
+        node.setWorkshopDeptId(resolveFolderWorkshopDeptId(placement, request.workshopDeptId()));
         applyCompletionProgress(node, request, moduleType);
         node.setWorkshopUploadEnabled(0);
         node.setCreatedBy(userId);
@@ -222,29 +229,25 @@ public class DocWorkspaceService {
             throw new BusinessException("只能在文件夹下新建文件");
         }
         NodePlacement placement = resolveFilePlacement(userId, userDeptId, superAdmin, request);
-        String businessType = resolveFileBusinessType(request, placement.moduleType());
-        boolean workshopUploadEnabled = MODULE_INTERNAL.equals(placement.moduleType())
-                && (Boolean.TRUE.equals(request.workshopUploadEnabled()) || "UPLOAD".equals(businessType));
         SysDocItem item = new SysDocItem();
         item.setSectionDeptId(placement.sectionDeptId());
         item.setModuleType(placement.moduleType());
         item.setItemName(requiredText(request.nodeName(), "请输入文件名称"));
-        item.setBusinessType(businessType);
-        item.setSubmitterMode("UPLOAD".equals(businessType) ? normalizeSubmitterMode(request.submitterMode()) : "SINGLE");
+        item.setBusinessType("ISSUED");
+        item.setSubmitterMode("SINGLE");
         item.setFileType(normalizeFileType(request.fileType()));
         item.setDocYear(resolveFileDocYear(request.parentId(), request.docYear()));
         item.setContentHtml(request.contentHtml() == null ? "" : request.contentHtml());
-        item.setAttachmentEnabled(workshopUploadEnabled ? 1 : 0);
-        item.setWorkshopUploadEnabled(workshopUploadEnabled ? 1 : 0);
-        item.setUploadDeadline(request.uploadDeadline());
-        item.setVisibilityScope(resolveVisibilityScope(fileVisibleWorkshopIds(placement.moduleType(), request)));
+        item.setAttachmentEnabled(0);
+        item.setWorkshopUploadEnabled(0);
+        item.setUploadDeadline(null);
+        item.setVisibilityScope("ALL");
         item.setSortOrder(request.sortOrder() == null ? 0 : request.sortOrder());
         item.setCreatedBy(userId);
         item.setCreatedAt(LocalDateTime.now());
         item.setUpdatedAt(LocalDateTime.now());
         item.setDeleted(0);
         itemMapper.insert(item);
-        replaceWorkshopScopes(item.getId(), fileVisibleWorkshopIds(placement.moduleType(), request));
 
         SysDocNode node = new SysDocNode();
         node.setSectionDeptId(placement.sectionDeptId());
@@ -262,9 +265,6 @@ public class DocWorkspaceService {
         node.setUpdatedAt(LocalDateTime.now());
         node.setDeleted(0);
         nodeMapper.insert(node);
-        if (workshopUploadEnabled) {
-            replaceRequirements(item.getId(), defaultRequirements(request.requirements()));
-        }
         return node;
     }
 
@@ -283,9 +283,6 @@ public class DocWorkspaceService {
         NodePlacement placement = resolveFilePlacement(userId, userDeptId, superAdmin, request);
         String itemName = requiredText(request.nodeName(), "请输入文件名称");
         Integer docYear = resolveFileDocYear(request.parentId(), request.docYear());
-        String businessType = resolveFileBusinessType(request, placement.moduleType());
-        boolean workshopUploadEnabled = MODULE_INTERNAL.equals(placement.moduleType())
-                && (Boolean.TRUE.equals(request.workshopUploadEnabled()) || "UPLOAD".equals(businessType));
         String extension = extension(original);
         validateAllowedUploadExtension(extension);
         String objectName = "doc-items/" + LocalDate.now() + "/" + UUID.randomUUID()
@@ -296,22 +293,21 @@ public class DocWorkspaceService {
         item.setSectionDeptId(placement.sectionDeptId());
         item.setModuleType(placement.moduleType());
         item.setItemName(itemName);
-        item.setBusinessType(businessType);
-        item.setSubmitterMode("UPLOAD".equals(businessType) ? normalizeSubmitterMode(request.submitterMode()) : "SINGLE");
+        item.setBusinessType("ISSUED");
+        item.setSubmitterMode("SINGLE");
         item.setFileType(inferFileTypeFromFilename(original));
         item.setDocYear(docYear);
         item.setContentHtml("");
-        item.setAttachmentEnabled(workshopUploadEnabled ? 1 : 0);
-        item.setWorkshopUploadEnabled(workshopUploadEnabled ? 1 : 0);
-        item.setUploadDeadline(request.uploadDeadline());
-        item.setVisibilityScope(resolveVisibilityScope(fileVisibleWorkshopIds(placement.moduleType(), request)));
+        item.setAttachmentEnabled(0);
+        item.setWorkshopUploadEnabled(0);
+        item.setUploadDeadline(null);
+        item.setVisibilityScope("ALL");
         item.setSortOrder(request.sortOrder() == null ? 0 : request.sortOrder());
         item.setCreatedBy(userId);
         item.setCreatedAt(LocalDateTime.now());
         item.setUpdatedAt(LocalDateTime.now());
         item.setDeleted(0);
         itemMapper.insert(item);
-        replaceWorkshopScopes(item.getId(), fileVisibleWorkshopIds(placement.moduleType(), request));
 
         SysDocNode node = new SysDocNode();
         node.setSectionDeptId(placement.sectionDeptId());
@@ -330,9 +326,6 @@ public class DocWorkspaceService {
         node.setDeleted(0);
         nodeMapper.insert(node);
         saveItemAttachmentFromStored(userId, item.getId(), original, extension, stored);
-        if (workshopUploadEnabled) {
-            replaceRequirements(item.getId(), defaultRequirements(request.requirements()));
-        }
         return node;
     }
 
@@ -346,6 +339,7 @@ public class DocWorkspaceService {
             node.setDocYear(requiredDocYear(request.docYear(), "请选择文件年份"));
         } else {
             node.setDocYear(request.docYear() == null ? node.getDocYear() : requiredDocYear(request.docYear(), "请选择资料年份"));
+            updateFolderWorkshopDeptId(node, request.workshopDeptId());
             applyCompletionProgress(node, request, normalizeModuleType(node.getModuleType()));
             node.setWorkshopUploadEnabled(0);
             replaceNodeWorkshopScopes(node.getId(), List.of());
@@ -355,38 +349,22 @@ public class DocWorkspaceService {
         if ("FILE".equalsIgnoreCase(node.getNodeType()) && node.getItemId() != null) {
             SysDocItem item = requireItem(node.getItemId());
             String moduleType = normalizeModuleType(node.getModuleType());
-            String businessType = request.businessType() == null ? normalizeBusinessType(item) : resolveFileBusinessType(request, moduleType);
-            boolean workshopUploadEnabled = request.workshopUploadEnabled() == null
-                    ? Objects.equals(item.getWorkshopUploadEnabled(), 1)
-                    : Boolean.TRUE.equals(request.workshopUploadEnabled());
-            if (!MODULE_INTERNAL.equals(moduleType)) {
-                workshopUploadEnabled = false;
-                businessType = "ISSUED";
-            } else if ("UPLOAD".equals(businessType)) {
-                workshopUploadEnabled = true;
-            }
             item.setItemName(node.getNodeName());
             item.setSortOrder(node.getSortOrder());
             item.setModuleType(moduleType);
-            item.setBusinessType(businessType);
-            item.setSubmitterMode("UPLOAD".equals(businessType) ? normalizeSubmitterMode(request.submitterMode()) : "SINGLE");
+            item.setBusinessType("ISSUED");
+            item.setSubmitterMode("SINGLE");
             item.setFileType(normalizeFileType(request.fileType()));
             item.setDocYear(node.getDocYear());
             if (request.contentHtml() != null) {
                 item.setContentHtml(request.contentHtml());
             }
-            item.setAttachmentEnabled(workshopUploadEnabled ? 1 : 0);
-            item.setWorkshopUploadEnabled(workshopUploadEnabled ? 1 : 0);
-            item.setUploadDeadline(request.uploadDeadline());
-            item.setVisibilityScope(resolveVisibilityScope(fileVisibleWorkshopIds(moduleType, request)));
+            item.setAttachmentEnabled(0);
+            item.setWorkshopUploadEnabled(0);
+            item.setUploadDeadline(null);
+            item.setVisibilityScope("ALL");
             item.setUpdatedAt(LocalDateTime.now());
             itemMapper.updateById(item);
-            replaceWorkshopScopes(item.getId(), fileVisibleWorkshopIds(moduleType, request));
-            if (workshopUploadEnabled) {
-                replaceRequirements(item.getId(), defaultRequirements(request.requirements()));
-            } else {
-                deleteRequirements(item.getId());
-            }
         }
         return node;
     }
@@ -476,7 +454,7 @@ public class DocWorkspaceService {
         if (level > 5) {
             throw new BusinessException("目录层级最多支持五层");
         }
-        nodeMapper.restoreFileNode(id, targetParentId, level);
+        nodeMapper.restoreFileNode(id, targetParentId, level, effectiveNodeWorkshopDeptId(target));
         if (node.getItemId() != null) {
             itemMapper.restoreById(node.getItemId());
         }
@@ -519,16 +497,29 @@ public class DocWorkspaceService {
                 .eq(SysDocItem::getDeleted, 0)
                 .orderByAsc(SysDocItem::getSortOrder)
                 .orderByAsc(SysDocItem::getId));
-        fillItemCounts(items);
         return items;
+    }
+
+    public List<SysDocItem> items(Long userId, Long userDeptId, boolean superAdmin, Long categoryId) {
+        return items(categoryId).stream()
+                .filter(item -> canViewItem(userDeptId, superAdmin, item))
+                .toList();
+    }
+
+    private boolean canViewItem(Long userDeptId, boolean superAdmin, SysDocItem item) {
+        try {
+            requireItemVisible(userDeptId, superAdmin, item);
+            return true;
+        } catch (BusinessException ignored) {
+            return false;
+        }
     }
 
     public SysDocItem item(Long id) {
         SysDocItem item = requireItem(id);
-        fillItemCounts(List.of(item));
         fillItemInfo(List.of(item));
         fillItemWorkshopScopes(List.of(item));
-        item.setRequirements(requirements(item.getId()));
+        item.setRequirements(List.of());
         item.setIssuedAttachments(itemAttachments(item.getId()));
         return item;
     }
@@ -746,7 +737,7 @@ public class DocWorkspaceService {
     @Transactional
     public List<SysDocItemAttachment> addItemAttachments(Long userId, Long userDeptId, boolean superAdmin, Long itemId, List<MultipartFile> files) {
         SysDocItem item = requireItem(itemId);
-        requireManageSection(userDeptId, superAdmin, itemSectionDeptId(item));
+        requireManageItem(userDeptId, superAdmin, item);
         List<MultipartFile> uploadFiles = files == null ? List.of() : files.stream()
                 .filter(file -> file != null && !file.isEmpty())
                 .toList();
@@ -767,7 +758,7 @@ public class DocWorkspaceService {
             throw new BusinessException("附件不存在");
         }
         SysDocItem item = requireItem(attachment.getItemId());
-        requireManageSection(userDeptId, superAdmin, itemSectionDeptId(item));
+        requireManageItem(userDeptId, superAdmin, item);
         itemAttachmentMapper.softDeleteById(attachmentId, userId, LocalDateTime.now());
     }
 
@@ -1254,7 +1245,6 @@ public class DocWorkspaceService {
                 .stream()
                 .collect(Collectors.groupingBy(SysDocItemWorkshopScope::getItemId,
                         Collectors.mapping(SysDocItemWorkshopScope::getWorkshopDeptId, Collectors.toList())));
-        Set<Long> uploadItemIdsWithRequirements = uploadItemIdsWithRequirements(itemMap.values());
         for (SysDocNode node : nodes) {
             SysDocItem item = itemMap.get(node.getItemId());
             if (item == null) {
@@ -1270,10 +1260,6 @@ public class DocWorkspaceService {
             node.setUploadDeadline(item.getUploadDeadline());
             node.setVisibilityScope(normalizeVisibilityScope(item.getVisibilityScope()));
             node.setVisibleWorkshopIds(scopeMap.getOrDefault(item.getId(), List.of()));
-            node.setHasUploadRequirement(uploadItemIdsWithRequirements.contains(item.getId()));
-            node.setSubmissionCount(Math.toIntExact(submissionMapper.selectCount(new LambdaQueryWrapper<SysDocSubmission>()
-                    .eq(SysDocSubmission::getItemId, item.getId())
-                    .eq(SysDocSubmission::getDeleted, 0))));
         }
     }
 
@@ -1449,10 +1435,6 @@ public class DocWorkspaceService {
         return normalizeVisibleWorkshopIds(visibleWorkshopIds).isEmpty() ? "ALL" : "SELECTED";
     }
 
-    private List<Long> fileVisibleWorkshopIds(String moduleType, DocNodeRequest request) {
-        return MODULE_RULES.equals(normalizeModuleType(moduleType)) ? List.of() : request.visibleWorkshopIds();
-    }
-
     private String normalizeVisibilityScope(String visibilityScope) {
         if (visibilityScope == null || visibilityScope.trim().isBlank()) {
             return "ALL";
@@ -1479,24 +1461,74 @@ public class DocWorkspaceService {
     }
 
     private void requireItemVisible(Long userDeptId, boolean superAdmin, SysDocItem item) {
-        if (superAdmin || canManageSection(userDeptId, false, itemSectionDeptId(item))) {
+        if ("UPLOAD".equalsIgnoreCase(normalizeBusinessType(item))) {
+            throw new BusinessException("资料入口不存在");
+        }
+        Long sectionDeptId = itemSectionDeptId(item);
+        requireSection(sectionDeptId);
+        if (superAdmin || isSectionUser(userDeptId)) {
             return;
         }
-        if (!"SELECTED".equals(normalizeVisibilityScope(item.getVisibilityScope()))) {
+        if (!isWorkshop(userDeptId)) {
+            throw new BusinessException(403, "无权查看该文件");
+        }
+        List<SysDocNode> nodes = itemNodes(item.getId());
+        if (nodes.stream().anyMatch(node -> MODULE_RULES.equals(normalizeModuleType(node.getModuleType())))) {
             return;
         }
-        List<Long> visibleWorkshopIds = item.getVisibleWorkshopIds();
-        if (visibleWorkshopIds == null) {
-            visibleWorkshopIds = itemWorkshopScopeMapper.selectList(new LambdaQueryWrapper<SysDocItemWorkshopScope>()
-                            .eq(SysDocItemWorkshopScope::getItemId, item.getId()))
-                    .stream()
-                    .map(SysDocItemWorkshopScope::getWorkshopDeptId)
-                    .toList();
-        }
-        if (userDeptId != null && visibleWorkshopIds.contains(userDeptId)) {
+        if (nodes.stream()
+                .filter(node -> MODULE_INTERNAL.equals(normalizeModuleType(node.getModuleType())))
+                .map(this::effectiveNodeWorkshopDeptId)
+                .anyMatch(workshopDeptId -> Objects.equals(workshopDeptId, userDeptId))) {
             return;
         }
         throw new BusinessException(403, "无权查看该文件");
+    }
+
+    private void requireManageItem(Long userDeptId, boolean superAdmin, SysDocItem item) {
+        requireSection(itemSectionDeptId(item));
+        if (superAdmin || isSectionUser(userDeptId)) {
+            return;
+        }
+        if (!isWorkshop(userDeptId)) {
+            throw new BusinessException(403, "无权维护该文件");
+        }
+        List<SysDocNode> nodes = itemNodes(item.getId());
+        if (nodes.stream().anyMatch(node -> MODULE_RULES.equals(normalizeModuleType(node.getModuleType())))) {
+            throw new BusinessException(403, "车间用户对规章制度仅支持查看、预览和下载");
+        }
+        if (nodes.stream()
+                .map(this::effectiveNodeWorkshopDeptId)
+                .anyMatch(workshopDeptId -> Objects.equals(workshopDeptId, userDeptId))) {
+            return;
+        }
+        throw new BusinessException(403, "无权维护该文件");
+    }
+
+    private List<SysDocNode> itemNodes(Long itemId) {
+        return Objects.requireNonNullElse(nodeMapper.selectList(new LambdaQueryWrapper<SysDocNode>()
+                .eq(SysDocNode::getItemId, itemId)
+                .eq(SysDocNode::getNodeType, "FILE")
+                .eq(SysDocNode::getDeleted, 0)), List.of());
+    }
+
+    private Long effectiveNodeWorkshopDeptId(SysDocNode node) {
+        Long workshopDeptId = node.getWorkshopDeptId();
+        SysDocNode current = node;
+        Set<Long> visited = new HashSet<>();
+        while (current.getParentId() != null && visited.add(current.getParentId())) {
+            current = nodeMapper.selectById(current.getParentId());
+            if (current == null) {
+                break;
+            }
+            if (current.getWorkshopDeptId() != null) {
+                if (workshopDeptId != null && !Objects.equals(workshopDeptId, current.getWorkshopDeptId())) {
+                    return null;
+                }
+                workshopDeptId = current.getWorkshopDeptId();
+            }
+        }
+        return workshopDeptId;
     }
 
     private List<Long> normalizeSubmissionRequirementIds(List<SysDocUploadRequirement> requirements,
@@ -1742,13 +1774,13 @@ public class DocWorkspaceService {
     }
 
     private boolean canManageSection(Long userDeptId, boolean superAdmin, Long sectionDeptId) {
-        return superAdmin || Objects.equals(userDeptId, sectionDeptId);
+        return superAdmin || isSectionUser(userDeptId);
     }
 
     private void requireManageSection(Long userDeptId, boolean superAdmin, Long sectionDeptId) {
         requireSection(sectionDeptId);
         if (!canManageSection(userDeptId, superAdmin, sectionDeptId)) {
-            throw new BusinessException(403, "只能维护本科室资料");
+            throw new BusinessException(403, "只有科室用户或超级管理员可以维护资料");
         }
     }
 
@@ -1757,12 +1789,14 @@ public class DocWorkspaceService {
         if (canManageSection(userDeptId, superAdmin, node.getSectionDeptId())) {
             return;
         }
+        if (MODULE_RULES.equals(normalizeModuleType(node.getModuleType())) && isWorkshop(userDeptId)) {
+            throw new BusinessException(403, "车间用户对规章制度仅支持查看、预览和下载");
+        }
         if ("FILE".equalsIgnoreCase(node.getNodeType())
-                && node.getWorkshopDeptId() != null
-                && Objects.equals(node.getWorkshopDeptId(), userDeptId)) {
+                && Objects.equals(effectiveNodeWorkshopDeptId(node), userDeptId)) {
             return;
         }
-        throw new BusinessException(403, "只能维护本科室资料");
+        throw new BusinessException(403, "无权维护该资料");
     }
 
     private NodePlacement resolvePlacement(Long userId, Long userDeptId, boolean superAdmin, Long sectionDeptId, Long parentId,
@@ -1807,9 +1841,119 @@ public class DocWorkspaceService {
             return new NodePlacement(parent.getSectionDeptId(), parent.getId(), level, normalizeModuleType(parent.getModuleType()), parent.getWorkshopDeptId());
         }
         if (MODULE_INTERNAL.equals(normalizeModuleType(parent.getModuleType())) && isWorkshop(userDeptId)) {
+            if (!Objects.equals(parent.getWorkshopDeptId(), userDeptId)) {
+                throw new BusinessException(403, "该文件夹未分配给当前车间");
+            }
             return new NodePlacement(parent.getSectionDeptId(), parent.getId(), nextLevel(parent), MODULE_INTERNAL, userDeptId);
         }
         throw new BusinessException(403, "该文件夹未开放车间上传");
+    }
+
+    private Long resolveFolderWorkshopDeptId(NodePlacement placement, Long requestedWorkshopDeptId) {
+        if (MODULE_RULES.equals(placement.moduleType())) {
+            if (requestedWorkshopDeptId != null) {
+                throw new BusinessException("规章制度目录不配置车间范围");
+            }
+            return null;
+        }
+        if (placement.workshopDeptId() != null) {
+            if (requestedWorkshopDeptId != null
+                    && !Objects.equals(placement.workshopDeptId(), requestedWorkshopDeptId)) {
+                throw new BusinessException("子目录必须继承父目录车间范围");
+            }
+            return placement.workshopDeptId();
+        }
+        requireWorkshopDept(requestedWorkshopDeptId);
+        return requestedWorkshopDeptId;
+    }
+
+    private void updateFolderWorkshopDeptId(SysDocNode node, Long requestedWorkshopDeptId) {
+        String moduleType = normalizeModuleType(node.getModuleType());
+        if (MODULE_RULES.equals(moduleType)) {
+            if (requestedWorkshopDeptId != null) {
+                throw new BusinessException("规章制度目录不配置车间范围");
+            }
+            return;
+        }
+        SysDocNode parent = node.getParentId() == null ? null : requireNode(node.getParentId());
+        Long parentWorkshopDeptId = parent == null ? null : parent.getWorkshopDeptId();
+        Long targetWorkshopDeptId = requestedWorkshopDeptId;
+        if (parentWorkshopDeptId != null) {
+            if (requestedWorkshopDeptId != null && !Objects.equals(parentWorkshopDeptId, requestedWorkshopDeptId)) {
+                throw new BusinessException("子目录必须继承父目录车间范围");
+            }
+            targetWorkshopDeptId = parentWorkshopDeptId;
+        }
+        requireWorkshopDept(targetWorkshopDeptId);
+        Long currentWorkshopDeptId = node.getWorkshopDeptId();
+        if (Objects.equals(currentWorkshopDeptId, targetWorkshopDeptId)) {
+            return;
+        }
+
+        List<SysDocNode> descendants = descendants(node);
+        if (currentWorkshopDeptId != null && !descendants.isEmpty()) {
+            throw new BusinessException("目录下存在内容，不能调整车间范围");
+        }
+        if (currentWorkshopDeptId == null && targetWorkshopDeptId != null) {
+            Long assignedWorkshopDeptId = targetWorkshopDeptId;
+            boolean conflict = descendants.stream()
+                    .map(SysDocNode::getWorkshopDeptId)
+                    .filter(Objects::nonNull)
+                    .anyMatch(workshopDeptId -> !Objects.equals(workshopDeptId, assignedWorkshopDeptId));
+            if (conflict) {
+                throw new BusinessException("子目录已绑定其他车间，不能调整车间范围");
+            }
+            for (SysDocNode descendant : descendants) {
+                if (descendant.getWorkshopDeptId() == null) {
+                    descendant.setWorkshopDeptId(assignedWorkshopDeptId);
+                    descendant.setUpdatedAt(LocalDateTime.now());
+                    nodeMapper.updateById(descendant);
+                }
+            }
+        }
+        node.setWorkshopDeptId(targetWorkshopDeptId);
+    }
+
+    private List<SysDocNode> descendants(SysDocNode root) {
+        List<SysDocNode> nodes = Objects.requireNonNullElse(nodeMapper.selectList(new LambdaQueryWrapper<SysDocNode>()
+                .eq(SysDocNode::getSectionDeptId, root.getSectionDeptId())
+                .eq(SysDocNode::getModuleType, normalizeModuleType(root.getModuleType()))
+                .eq(SysDocNode::getDeleted, 0)), List.of());
+        Map<Long, SysDocNode> nodeMap = nodes.stream()
+                .filter(node -> node.getId() != null)
+                .collect(Collectors.toMap(SysDocNode::getId, Function.identity(), (left, right) -> left));
+        return nodes.stream()
+                .filter(node -> !Objects.equals(node.getId(), root.getId()))
+                .filter(node -> isDescendantOf(node, root.getId(), nodeMap))
+                .toList();
+    }
+
+    private boolean isDescendantOf(SysDocNode node, Long rootId, Map<Long, SysDocNode> nodeMap) {
+        Long parentId = node.getParentId();
+        while (parentId != null) {
+            if (Objects.equals(parentId, rootId)) {
+                return true;
+            }
+            SysDocNode parent = nodeMap.get(parentId);
+            if (parent == null) {
+                return false;
+            }
+            parentId = parent.getParentId();
+        }
+        return false;
+    }
+
+    private void requireWorkshopDept(Long workshopDeptId) {
+        if (workshopDeptId == null) {
+            return;
+        }
+        SysDept workshop = deptMapper.selectById(workshopDeptId);
+        if (workshop == null
+                || !"WORKSHOP".equalsIgnoreCase(workshop.getDeptType())
+                || !"ENABLED".equalsIgnoreCase(workshop.getStatus())
+                || Integer.valueOf(1).equals(workshop.getDeleted())) {
+            throw new BusinessException("请选择有效车间");
+        }
     }
 
     private int nextLevel(SysDocNode parent) {
@@ -1900,14 +2044,7 @@ public class DocWorkspaceService {
     private void requireRootFolderManage(Long userId, Long userDeptId, boolean superAdmin, Long sectionDeptId, String moduleType) {
         requireSectionModule(sectionDeptId, moduleType);
         if (!canManageSection(userDeptId, superAdmin, sectionDeptId)) {
-            throw new BusinessException(403, "只能维护本科室资料");
-        }
-        if (superAdmin) {
-            return;
-        }
-        Set<Long> adminUserIds = orgAssignmentService.adminUserIds();
-        if (adminUserIds == null || !adminUserIds.contains(userId)) {
-            throw new BusinessException(403, "只有科室管理员可以新建最高级文件夹");
+            throw new BusinessException(403, "只有科室用户或超级管理员可以维护资料");
         }
     }
 
@@ -2106,6 +2243,14 @@ public class DocWorkspaceService {
         return dept != null && isSection(dept);
     }
 
+    private boolean isSectionUser(Long deptId) {
+        SysDept dept = deptId == null ? null : deptMapper.selectById(deptId);
+        return dept != null
+                && "SECTION".equalsIgnoreCase(dept.getDeptType())
+                && "ENABLED".equalsIgnoreCase(dept.getStatus())
+                && !Integer.valueOf(1).equals(dept.getDeleted());
+    }
+
     private boolean isWorkshop(Long deptId) {
         SysDept dept = deptId == null ? null : deptMapper.selectById(deptId);
         return dept != null && isWorkshop(dept);
@@ -2219,17 +2364,6 @@ public class DocWorkspaceService {
             case "UPLOAD", "ISSUED" -> normalized;
             default -> "ISSUED";
         };
-    }
-
-    private String resolveUnifiedBusinessType(DocNodeRequest request) {
-        if (request.businessType() != null && !request.businessType().trim().isBlank()) {
-            return normalizeBusinessType(request.businessType());
-        }
-        return Boolean.TRUE.equals(request.workshopUploadEnabled()) || Boolean.TRUE.equals(request.attachmentEnabled()) ? "UPLOAD" : "ISSUED";
-    }
-
-    private String resolveFileBusinessType(DocNodeRequest request, String moduleType) {
-        return MODULE_RULES.equals(normalizeModuleType(moduleType)) ? "ISSUED" : resolveUnifiedBusinessType(request);
     }
 
     private String normalizeBusinessTypeOrNull(String businessType) {

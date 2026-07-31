@@ -3,7 +3,6 @@ package cn.datong.standard.controller;
 import cn.datong.standard.common.ApiResponse;
 import cn.datong.standard.dto.CurrentUser;
 import cn.datong.standard.entity.SysDocCategory;
-import cn.datong.standard.entity.SysDocSubmission;
 import cn.datong.standard.security.SecurityUtils;
 import cn.datong.standard.service.DocWorkspaceService;
 import lombok.RequiredArgsConstructor;
@@ -49,9 +48,4 @@ public class DocCategoryController {
         return ApiResponse.success();
     }
 
-    @GetMapping("/{id}/submissions")
-    public ApiResponse<List<SysDocSubmission>> submissions(@PathVariable Long id) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        return ApiResponse.success(docWorkspaceService.submissions(currentUser.userId(), currentUser.deptId(), currentUser.superAdmin(), id));
-    }
 }

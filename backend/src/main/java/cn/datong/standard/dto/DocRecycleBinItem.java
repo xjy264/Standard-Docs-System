@@ -14,7 +14,5 @@ public class DocRecycleBinItem {
     private LocalDateTime deletedAt;
     private String deletedByName;
     private String originalParentName;
-    private Long submissionCount;
     private Long attachmentCount;
 }
-
