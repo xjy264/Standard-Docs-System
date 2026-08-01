@@ -8,12 +8,15 @@ const detailView = readFileSync(resolve('src/views/DocItemDetailView.vue'), 'utf
 const recycleBinView = readFileSync(resolve('src/views/DocRecycleBinView.vue'), 'utf8')
 const routerSource = readFileSync(resolve('src/router/index.ts'), 'utf8')
 
-test('document tree uses identity type and one workshop folder scope', () => {
+test('document tree uses identity type and optional exclusive workshop editor', () => {
   assert.match(orgFilesView, /identityType\s*===\s*'SECTION_USER'/)
   assert.match(orgFilesView, /identityType\s*===\s*'WORKSHOP_USER'/)
   assert.match(orgFilesView, /nodeForm\.workshopDeptId/)
-  assert.match(orgFilesView, /仅科室可见/)
-  assert.match(orgFilesView, /指定一个车间/)
+  assert.match(orgFilesView, /指定车间编辑/)
+  assert.match(orgFilesView, /<el-checkbox\s+v-model="assignWorkshopEditor"/)
+  assert.match(orgFilesView, /v-if="assignWorkshopEditor"/)
+  assert.doesNotMatch(orgFilesView, /仅科室可见/)
+  assert.doesNotMatch(orgFilesView, /指定一个车间/)
   assert.doesNotMatch(orgFilesView, /submissionCount/)
   assert.doesNotMatch(orgFilesView, /workshopUploadEnabled/)
   assert.doesNotMatch(orgFilesView, /visibleWorkshopIds/)

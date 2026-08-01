@@ -175,26 +175,22 @@ public class DocWorkspaceService {
         if (!restrictWorkshopNodes) {
             return roots;
         }
-        return pruneWorkshopTree(roots, userDeptId, null);
+        return pruneWorkshopTree(roots, userDeptId, WorkshopScopeResolution.shared());
     }
 
-    private List<SysDocNode> pruneWorkshopTree(List<SysDocNode> nodes, Long workshopDeptId, Long inheritedWorkshopDeptId) {
+    private List<SysDocNode> pruneWorkshopTree(List<SysDocNode> nodes, Long workshopDeptId,
+                                               WorkshopScopeResolution inheritedScope) {
         List<SysDocNode> result = new ArrayList<>();
         for (SysDocNode node : nodes) {
-            Long ownWorkshopDeptId = node.getWorkshopDeptId();
-            if (inheritedWorkshopDeptId != null && ownWorkshopDeptId != null
-                    && !Objects.equals(inheritedWorkshopDeptId, ownWorkshopDeptId)) {
+            WorkshopScopeResolution scope = inheritedScope.with(node.getWorkshopDeptId());
+            if (!scope.valid()) {
                 continue;
             }
-            Long effectiveWorkshopDeptId = ownWorkshopDeptId == null ? inheritedWorkshopDeptId : ownWorkshopDeptId;
-            if (effectiveWorkshopDeptId != null && !Objects.equals(effectiveWorkshopDeptId, workshopDeptId)) {
+            if (scope.workshopDeptId() != null && !Objects.equals(scope.workshopDeptId(), workshopDeptId)) {
                 continue;
             }
-            node.setChildren(pruneWorkshopTree(node.getChildren(), workshopDeptId, effectiveWorkshopDeptId));
-            if (Objects.equals(effectiveWorkshopDeptId, workshopDeptId)
-                    || "FOLDER".equalsIgnoreCase(node.getNodeType()) && !node.getChildren().isEmpty()) {
-                result.add(node);
-            }
+            node.setChildren(pruneWorkshopTree(node.getChildren(), workshopDeptId, scope));
+            result.add(node);
         }
         return result;
     }
@@ -454,7 +450,11 @@ public class DocWorkspaceService {
         if (level > 5) {
             throw new BusinessException("目录层级最多支持五层");
         }
-        nodeMapper.restoreFileNode(id, targetParentId, level, effectiveNodeWorkshopDeptId(target));
+        WorkshopScopeResolution targetScope = resolveNodeWorkshopScope(target);
+        if (!targetScope.valid()) {
+            throw new BusinessException("目标目录车间范围冲突");
+        }
+        nodeMapper.restoreFileNode(id, targetParentId, level, targetScope.workshopDeptId());
         if (node.getItemId() != null) {
             itemMapper.restoreById(node.getItemId());
         }
@@ -1478,8 +1478,8 @@ public class DocWorkspaceService {
         }
         if (nodes.stream()
                 .filter(node -> MODULE_INTERNAL.equals(normalizeModuleType(node.getModuleType())))
-                .map(this::effectiveNodeWorkshopDeptId)
-                .anyMatch(workshopDeptId -> Objects.equals(workshopDeptId, userDeptId))) {
+                .map(this::resolveNodeWorkshopScope)
+                .anyMatch(scope -> scope.visibleTo(userDeptId))) {
             return;
         }
         throw new BusinessException(403, "无权查看该文件");
@@ -1498,8 +1498,8 @@ public class DocWorkspaceService {
             throw new BusinessException(403, "车间用户对规章制度仅支持查看、预览和下载");
         }
         if (nodes.stream()
-                .map(this::effectiveNodeWorkshopDeptId)
-                .anyMatch(workshopDeptId -> Objects.equals(workshopDeptId, userDeptId))) {
+                .map(this::resolveNodeWorkshopScope)
+                .anyMatch(scope -> scope.editableBy(userDeptId))) {
             return;
         }
         throw new BusinessException(403, "无权维护该文件");
@@ -1512,8 +1512,8 @@ public class DocWorkspaceService {
                 .eq(SysDocNode::getDeleted, 0)), List.of());
     }
 
-    private Long effectiveNodeWorkshopDeptId(SysDocNode node) {
-        Long workshopDeptId = node.getWorkshopDeptId();
+    private WorkshopScopeResolution resolveNodeWorkshopScope(SysDocNode node) {
+        WorkshopScopeResolution scope = WorkshopScopeResolution.shared().with(node.getWorkshopDeptId());
         SysDocNode current = node;
         Set<Long> visited = new HashSet<>();
         while (current.getParentId() != null && visited.add(current.getParentId())) {
@@ -1521,14 +1521,12 @@ public class DocWorkspaceService {
             if (current == null) {
                 break;
             }
-            if (current.getWorkshopDeptId() != null) {
-                if (workshopDeptId != null && !Objects.equals(workshopDeptId, current.getWorkshopDeptId())) {
-                    return null;
-                }
-                workshopDeptId = current.getWorkshopDeptId();
+            scope = scope.with(current.getWorkshopDeptId());
+            if (!scope.valid()) {
+                return scope;
             }
         }
-        return workshopDeptId;
+        return scope;
     }
 
     private List<Long> normalizeSubmissionRequirementIds(List<SysDocUploadRequirement> requirements,
@@ -1793,7 +1791,7 @@ public class DocWorkspaceService {
             throw new BusinessException(403, "车间用户对规章制度仅支持查看、预览和下载");
         }
         if ("FILE".equalsIgnoreCase(node.getNodeType())
-                && Objects.equals(effectiveNodeWorkshopDeptId(node), userDeptId)) {
+                && resolveNodeWorkshopScope(node).editableBy(userDeptId)) {
             return;
         }
         throw new BusinessException(403, "无权维护该资料");
@@ -1841,7 +1839,8 @@ public class DocWorkspaceService {
             return new NodePlacement(parent.getSectionDeptId(), parent.getId(), level, normalizeModuleType(parent.getModuleType()), parent.getWorkshopDeptId());
         }
         if (MODULE_INTERNAL.equals(normalizeModuleType(parent.getModuleType())) && isWorkshop(userDeptId)) {
-            if (!Objects.equals(parent.getWorkshopDeptId(), userDeptId)) {
+            WorkshopScopeResolution scope = resolveNodeWorkshopScope(parent);
+            if (!scope.editableBy(userDeptId)) {
                 throw new BusinessException(403, "该文件夹未分配给当前车间");
             }
             return new NodePlacement(parent.getSectionDeptId(), parent.getId(), nextLevel(parent), MODULE_INTERNAL, userDeptId);
@@ -2136,6 +2135,30 @@ public class DocWorkspaceService {
     }
 
     private record NodePlacement(Long sectionDeptId, Long parentId, int level, String moduleType, Long workshopDeptId) {
+    }
+
+    private record WorkshopScopeResolution(boolean valid, Long workshopDeptId) {
+        private static WorkshopScopeResolution shared() {
+            return new WorkshopScopeResolution(true, null);
+        }
+
+        private WorkshopScopeResolution with(Long ownWorkshopDeptId) {
+            if (!valid || ownWorkshopDeptId == null) {
+                return this;
+            }
+            if (workshopDeptId != null && !Objects.equals(workshopDeptId, ownWorkshopDeptId)) {
+                return new WorkshopScopeResolution(false, null);
+            }
+            return new WorkshopScopeResolution(true, ownWorkshopDeptId);
+        }
+
+        private boolean visibleTo(Long userDeptId) {
+            return valid && (workshopDeptId == null || Objects.equals(workshopDeptId, userDeptId));
+        }
+
+        private boolean editableBy(Long userDeptId) {
+            return valid && workshopDeptId != null && Objects.equals(workshopDeptId, userDeptId);
+        }
     }
 
     private SysDocItem requireItem(Long id) {

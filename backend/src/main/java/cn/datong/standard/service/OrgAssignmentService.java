@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -65,6 +66,38 @@ public class OrgAssignmentService {
                 .filter(dept -> canAssignUsers(dept, depts))
                 .sorted(Comparator.comparing(SysDept::getSortOrder, Comparator.nullsLast(Integer::compareTo)))
                 .toList();
+    }
+
+    public SysDept createDept(SysDept request) {
+        String deptType = normalizeDeptType(request == null ? null : request.getDeptType());
+        SysDept dept = new SysDept();
+        dept.setParentId("SECTION".equals(deptType) ? agencyDeptId() : 0L);
+        dept.setDeptName(requiredText(request.getDeptName(), "请输入组织名称"));
+        dept.setDeptCode(requiredText(request.getDeptCode(), "请输入组织编码"));
+        dept.setDeptType(deptType);
+        dept.setSortOrder(request.getSortOrder() == null ? 0 : request.getSortOrder());
+        dept.setStatus(normalizeStatus(request.getStatus()));
+        dept.setCreatedAt(LocalDateTime.now());
+        dept.setUpdatedAt(LocalDateTime.now());
+        dept.setDeleted(0);
+        deptMapper.insert(dept);
+        return dept;
+    }
+
+    public SysDept updateDept(Long id, SysDept request) {
+        SysDept existing = requireManageableDept(id);
+        existing.setDeptName(requiredText(request == null ? null : request.getDeptName(), "请输入组织名称"));
+        existing.setDeptCode(requiredText(request.getDeptCode(), "请输入组织编码"));
+        existing.setSortOrder(request.getSortOrder() == null ? 0 : request.getSortOrder());
+        existing.setStatus(normalizeStatus(request.getStatus()));
+        existing.setUpdatedAt(LocalDateTime.now());
+        deptMapper.updateById(existing);
+        return deptMapper.selectById(id);
+    }
+
+    public void deleteDept(Long id) {
+        requireManageableDept(id);
+        deptMapper.deleteById(id);
     }
 
     public DeptDetail detail(Long deptId) {
@@ -135,6 +168,49 @@ public class OrgAssignmentService {
     private boolean isAgency(SysDept dept) {
         boolean topLevel = dept.getParentId() == null || dept.getParentId() == 0;
         return topLevel && "机关".equals(dept.getDeptName());
+    }
+
+    private Long agencyDeptId() {
+        return depts().stream()
+                .filter(this::isAgency)
+                .map(SysDept::getId)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(0L);
+    }
+
+    private SysDept requireManageableDept(Long id) {
+        SysDept dept = deptMapper.selectById(id);
+        if (dept == null || Integer.valueOf(1).equals(dept.getDeleted())) {
+            throw new BusinessException("组织不存在");
+        }
+        if (FixedDocNavigation.isDocSection(dept)) {
+            throw new BusinessException(403, "固定资料侧边栏不允许修改");
+        }
+        if (!"SECTION".equalsIgnoreCase(dept.getDeptType())
+                && !"WORKSHOP".equalsIgnoreCase(dept.getDeptType())) {
+            throw new BusinessException(403, "仅支持管理科室和车间");
+        }
+        return dept;
+    }
+
+    private String normalizeDeptType(String deptType) {
+        String normalized = deptType == null ? "" : deptType.trim().toUpperCase();
+        if (!"SECTION".equals(normalized) && !"WORKSHOP".equals(normalized)) {
+            throw new BusinessException("请选择科室或车间");
+        }
+        return normalized;
+    }
+
+    private String normalizeStatus(String status) {
+        return "DISABLED".equalsIgnoreCase(status) ? "DISABLED" : "ENABLED";
+    }
+
+    private String requiredText(String value, String message) {
+        if (value == null || value.trim().isBlank()) {
+            throw new BusinessException(message);
+        }
+        return value.trim();
     }
 
     private List<SysDept> depts() {

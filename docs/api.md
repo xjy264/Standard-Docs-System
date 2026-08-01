@@ -31,9 +31,10 @@
 
 - `GET /api/depts/tree`：组织树。
 - `GET /api/depts/navigation`：旧组织导航接口，保留兼容控制台和历史页面。
+- `GET /api/depts/overview`：超级管理员查询组织管理列表，仅返回 `deptType` 为 `SECTION` 或 `WORKSHOP` 的具体单位，并包含直属用户数、资料入口数和状态。
 - `GET /api/sections/navigation?moduleType=INTERNAL|RULES`：返回固定资料侧边栏；不传 `moduleType` 默认为 `INTERNAL`。`INTERNAL` 按固定顺序返回九个科室，`RULES` 先返回技术规章、技术文件、管理办法，再返回同样的九个科室。
-- `POST /api/depts`：新建组织节点。
-- `PUT /api/depts/{id}`：修改非固定组织节点；固定资料侧边栏节点返回 `403 固定资料侧边栏不允许修改`。
+- `POST /api/depts`：超级管理员新建科室或车间，`deptType` 仅接受 `SECTION` 或 `WORKSHOP`。
+- `PUT /api/depts/{id}`：修改非固定组织节点的名称、编码、排序和状态，已有 `deptType` 与 `parentId` 保持不变；固定资料侧边栏节点返回 `403 固定资料侧边栏不允许修改`。
 - `DELETE /api/depts/{id}`：删除非固定组织节点；固定资料侧边栏节点返回同样的 `403`。
 - `GET /api/users`：用户列表，仅返回审核通过的用户。
 - `POST /api/users`：创建用户。
@@ -56,8 +57,8 @@
 
 ## 内业资料与规章制度
 
-- `GET /api/doc-tree?sectionDeptId=1&moduleType=INTERNAL`：查询多级资料目录树。超管和科室用户查看全部非 `UPLOAD` 节点；车间用户的内业树只返回本车间绑定目录、其中的文件和必要未绑定祖先，规章制度树只读。
-- `POST /api/doc-nodes/folders`：超管或科室用户新增文件夹。请求体包含 `sectionDeptId`、`parentId`、`nodeName`、`docYear`、`sortOrder`、`moduleType`、`workshopDeptId`；内业资料的车间范围为单值，规章制度忽略该值。
+- `GET /api/doc-tree?sectionDeptId=1&moduleType=INTERNAL`：查询多级资料目录树。超管和科室用户查看全部非 `UPLOAD` 节点；车间用户可查看未指定车间的共享只读目录，以及指定本人车间的独占目录，其他车间目录和历史冲突路径不返回；规章制度树只读。
+- `POST /api/doc-nodes/folders`：超管或科室用户新增文件夹。请求体包含 `sectionDeptId`、`parentId`、`nodeName`、`docYear`、`sortOrder`、`moduleType`、`workshopDeptId`；内业资料中空值表示全部车间只读，单个车间 ID 表示仅该车间可见并可维护文件，规章制度忽略该值。
 - `POST /api/doc-nodes/files`：新增普通文件，请求体或表单包含 `sectionDeptId`、`parentId`、`nodeName`、`moduleType`、`fileType`、`docYear`、`sortOrder`。超管和科室用户可跨科室新增；车间用户仅可在绑定本人车间的内业文件夹新增，文件范围由后端从父目录继承。
 - `PUT /api/doc-nodes/{id}`：超管和科室用户可编辑全部目录与文件；车间用户只能编辑本人车间授权目录中的文件。文件夹首次绑定递归绑定无冲突后代；已绑定且非空时禁止改绑或取消绑定。
 - `DELETE /api/doc-nodes/{id}`：超管和科室用户可删除目录或文件；车间用户仅可普通删除本人车间授权目录中的文件。文件夹存在子节点时禁止删除。
@@ -68,7 +69,7 @@
 - `PUT /api/doc-categories/{id}`：本科室用户或超级管理员修改二级侧边栏名称和排序。
 - `DELETE /api/doc-categories/{id}`：本科室用户或超级管理员删除二级侧边栏。
 - `GET /api/doc-items?categoryId=1`：查询二级侧边栏下资料入口表格。
-- `GET /api/doc-items/{id}`：按所在目录权限查询普通文件详情和正文附件；不能绕过资料树权限直接访问。
+- `GET /api/doc-items/{id}`：按所在目录权限查询普通文件详情和正文附件；未指定车间的目录允许全部车间读取，指定目录仅目标车间读取，详情访问与资料树范围保持一致。
 - `POST /api/doc-items/{id}/issued-attachments`、`POST /api/doc-items/{id}/body-attachments`：按文件编辑权限上传普通文件附件，同一文件同一时间只允许一个当前有效正文附件。
 - `GET /api/doc-item-attachments/{id}/download`：下载下达文件附件。
 - `GET /api/doc-item-attachments/{id}/preview`：查询下达文件附件预览信息；PDF 和图片返回 `inline` 预览地址并依赖登录 Cookie 访问，Word、Excel、PPT 返回 OnlyOffice 预览配置和短时附件访问票据 URL，不返回登录 JWT；未配置 OnlyOffice 时返回普通用户可读提示。前端本地开发时默认将 Office 文件下载地址指向 `http://host.docker.internal:8010`，OnlyOffice 容器需配置 `ONLYOFFICE_ALLOW_PRIVATE_IP_ADDRESS=true` 才能拉取本机后端文件；特殊部署可通过 `VITE_ONLYOFFICE_FILE_BASE` 覆盖。
