@@ -1,42 +1,90 @@
 <template>
-  <div>
+  <div class="dept-management">
     <div class="page-title">
-      <h2>组织管理</h2>
-      <el-button type="primary" @click="openCreate">新增组织节点</el-button>
+      <div>
+        <h2>组织管理</h2>
+        <p class="page-subtitle">组织类型决定普通用户的科室或车间身份</p>
+      </div>
     </div>
-    <div class="section">
-      <el-table class="dept-table" :data="treeRows" row-key="id" stripe default-expand-all :tree-props="{ children: 'children' }">
-        <el-table-column prop="deptName" label="组织名称" min-width="260">
+
+    <section class="section org-group">
+      <div class="group-header">
+        <div>
+          <h3>科室</h3>
+          <p>科室用户可维护全部内业资料和规章制度</p>
+        </div>
+        <el-button type="primary" @click="openCreate('SECTION')">新增科室</el-button>
+      </div>
+      <el-table :data="sectionRows" stripe>
+        <el-table-column prop="deptName" label="科室名称" min-width="240" />
+        <el-table-column prop="deptCode" label="组织编码" min-width="180" />
+        <el-table-column prop="userCount" label="直属用户" width="120" />
+        <el-table-column prop="sortOrder" label="排序" width="100" />
+        <el-table-column label="状态" width="110">
           <template #default="{ row }">
-            <span>{{ row.deptName }}</span>
-            <el-tag v-if="row.fixedNavigation" size="small" type="info" class="fixed-navigation-tag">固定侧边栏</el-tag>
+            <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'">
+              {{ row.status === 'ENABLED' ? '启用' : '停用' }}
+            </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="userCount" label="组织用户数" min-width="170" />
-        <el-table-column prop="fileCount" label="资料入口数" min-width="170" />
-        <el-table-column label="管理员设置情况" min-width="320">
+        <el-table-column label="操作" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.adminRequired && row.missingAdmin" type="warning">未设置管理员</el-tag>
-            <el-tag v-else-if="row.adminRequired" type="success">{{ adminNames(row) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" min-width="180" align="left">
-          <template #default="{ row }">
-            <el-button v-if="!isAgency(row)" link type="primary" @click="view(row)">查看</el-button>
-            <el-button v-if="!row.fixedNavigation" link type="primary" @click="edit(row)">编辑</el-button>
+            <el-button link type="primary" @click="edit(row)">编辑</el-button>
           </template>
         </el-table-column>
       </el-table>
-    </div>
-    <el-dialog v-model="open" title="组织节点" width="460px">
+    </section>
+
+    <section class="section org-group">
+      <div class="group-header">
+        <div>
+          <h3>车间</h3>
+          <p>车间用户按内业资料目录范围查看或维护文件</p>
+        </div>
+        <el-button type="primary" @click="openCreate('WORKSHOP')">新增车间</el-button>
+      </div>
+      <el-table :data="workshopRows" stripe>
+        <el-table-column prop="deptName" label="车间名称" min-width="240" />
+        <el-table-column prop="deptCode" label="组织编码" min-width="180" />
+        <el-table-column prop="userCount" label="直属用户" width="120" />
+        <el-table-column prop="sortOrder" label="排序" width="100" />
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'">
+              {{ row.status === 'ENABLED' ? '启用' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="edit(row)">编辑</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <el-dialog v-model="dialogOpen" :title="dialogTitle" width="500px">
       <el-form label-position="top">
-        <el-form-item label="组织名称"><el-input v-model="form.deptName" /></el-form-item>
-        <el-form-item label="组织编码"><el-input v-model="form.deptCode" /></el-form-item>
-        <el-form-item label="上级 ID"><el-input-number v-model="form.parentId" :min="0" /></el-form-item>
-        <el-form-item label="排序"><el-input-number v-model="form.sortOrder" :min="0" /></el-form-item>
-        <el-form-item label="状态"><el-select v-model="form.status"><el-option label="启用" value="ENABLED" /><el-option label="禁用" value="DISABLED" /></el-select></el-form-item>
+        <el-form-item :label="form.deptType === 'SECTION' ? '科室名称' : '车间名称'">
+          <el-input v-model="form.deptName" maxlength="128" />
+        </el-form-item>
+        <el-form-item label="组织编码">
+          <el-input v-model="form.deptCode" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="form.sortOrder" :min="0" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="form.status" style="width: 100%">
+            <el-option label="启用" value="ENABLED" />
+            <el-option label="停用" value="DISABLED" />
+          </el-select>
+        </el-form-item>
       </el-form>
-      <template #footer><el-button @click="open=false">取消</el-button><el-button type="primary" @click="save">保存</el-button></template>
+      <template #footer>
+        <el-button @click="dialogOpen = false">取消</el-button>
+        <el-button type="primary" @click="save">保存</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>
@@ -44,82 +92,98 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { apiGet, apiPost, apiPut } from '../api/http'
-import { useAuthStore } from '../stores/auth'
 
-const rows = ref<any[]>([])
-const treeRows = computed(() => buildDeptTree(rows.value))
-const open = ref(false)
-const form = reactive<any>({})
-const auth = useAuthStore()
-const router = useRouter()
+type DeptType = 'SECTION' | 'WORKSHOP'
+
+interface DeptOverview {
+  id: number
+  parentId: number
+  deptName: string
+  deptCode: string
+  deptType: DeptType
+  sortOrder: number
+  status: 'ENABLED' | 'DISABLED'
+  userCount: number
+}
+
+const rows = ref<DeptOverview[]>([])
+const dialogOpen = ref(false)
+const editingId = ref<number>()
+const form = reactive({
+  deptName: '',
+  deptCode: '',
+  deptType: 'SECTION' as DeptType,
+  sortOrder: 0,
+  status: 'ENABLED' as 'ENABLED' | 'DISABLED'
+})
+
+const sectionRows = computed(() => rows.value.filter((row) => row.deptType === 'SECTION'))
+const workshopRows = computed(() => rows.value.filter((row) => row.deptType === 'WORKSHOP'))
+const dialogTitle = computed(() => `${editingId.value ? '编辑' : '新增'}${form.deptType === 'SECTION' ? '科室' : '车间'}`)
 
 async function load() {
-  rows.value = await apiGet('/depts/overview')
+  rows.value = await apiGet<DeptOverview[]>('/depts/overview')
 }
 
-function openCreate() {
-  Object.assign(form, { id: null, parentId: 0, deptName: '', deptCode: '', sortOrder: 0, status: 'ENABLED' })
-  open.value = true
+function openCreate(deptType: DeptType) {
+  editingId.value = undefined
+  Object.assign(form, { deptName: '', deptCode: '', deptType, sortOrder: 0, status: 'ENABLED' })
+  dialogOpen.value = true
 }
 
-function edit(row: any) {
-  Object.assign(form, row)
-  open.value = true
-}
-
-function view(row: any) {
-  router.push(`/console/depts/${row.id}`)
+function edit(row: DeptOverview) {
+  editingId.value = row.id
+  Object.assign(form, {
+    deptName: row.deptName,
+    deptCode: row.deptCode,
+    deptType: row.deptType,
+    sortOrder: row.sortOrder || 0,
+    status: row.status
+  })
+  dialogOpen.value = true
 }
 
 async function save() {
-  if (form.id) await apiPut(`/depts/${form.id}`, form)
-  else await apiPost('/depts', form)
-  ElMessage.success('保存成功')
-  open.value = false
-  load()
-}
-
-function buildDeptTree(list: any[]) {
-  const nodeMap = new Map<number, any>()
-  const result: any[] = []
-  list.forEach((item) => nodeMap.set(Number(item.id), { ...item, children: [] }))
-  nodeMap.forEach((item) => {
-    const parentId = Number(item.parentId || 0)
-    const parent = parentId ? nodeMap.get(parentId) : null
-    if (parent) parent.children.push(item)
-    else result.push(item)
-  })
-  const sortNodes = (nodes: any[]) => {
-    nodes.sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
-    nodes.forEach((node) => sortNodes(node.children))
+  if (!form.deptName.trim()) {
+    ElMessage.warning('请输入组织名称')
+    return
   }
-  sortNodes(result)
-  return result
-}
-
-function isTopLevel(row: any) {
-  return !Number(row.parentId || 0)
-}
-
-function isAgency(row: any) {
-  return isTopLevel(row) && row.deptName === '机关'
-}
-
-function adminNames(row: any) {
-  return row.adminNames?.join('、') || ''
+  if (!form.deptCode.trim()) {
+    ElMessage.warning('请输入组织编码')
+    return
+  }
+  const body = { ...form, deptName: form.deptName.trim(), deptCode: form.deptCode.trim() }
+  if (editingId.value) await apiPut(`/depts/${editingId.value}`, body)
+  else await apiPost('/depts', body)
+  ElMessage.success('保存成功')
+  dialogOpen.value = false
+  await load()
 }
 
 onMounted(load)
 </script>
 
 <style scoped>
-.dept-table {
-  width: 100%;
+.org-group + .org-group {
+  margin-top: 18px;
 }
 
-.fixed-navigation-tag {
-  margin-left: 8px;
+.group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.group-header h3,
+.group-header p {
+  margin: 0;
+}
+
+.group-header p {
+  margin-top: 6px;
+  color: #6b7280;
+  font-size: 13px;
 }
 </style>

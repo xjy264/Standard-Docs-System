@@ -96,16 +96,12 @@
         </el-form-item>
         <el-form-item label="排序"><el-input-number v-model="nodeForm.sortOrder" :min="0" /></el-form-item>
         <template v-if="nodeForm.nodeType === 'FOLDER' && isInternalModule">
-          <el-form-item label="车间范围">
-            <el-radio-group v-model="folderScopeMode" @change="handleFolderScopeModeChange">
-              <el-radio value="SECTION">仅科室可见</el-radio>
-              <el-radio value="WORKSHOP">指定一个车间</el-radio>
-            </el-radio-group>
+          <el-form-item>
+            <el-checkbox v-model="assignWorkshopEditor" @change="handleAssignWorkshopEditorChange">指定车间编辑</el-checkbox>
             <el-select
-              v-if="folderScopeMode === 'WORKSHOP'"
+              v-if="assignWorkshopEditor"
               v-model="nodeForm.workshopDeptId"
               placeholder="请选择车间"
-              clearable
               class="workshop-select"
             >
               <el-option v-for="dept in workshopDepts" :key="dept.id" :label="dept.deptName" :value="dept.id" />
@@ -300,7 +296,7 @@ const selectedYear = ref(currentYear)
 const searchKeyword = ref('')
 const activeKeyword = ref('')
 const issuedFiles = ref<UploadRawFile[]>([])
-const folderScopeMode = ref<'SECTION' | 'WORKSHOP'>('SECTION')
+const assignWorkshopEditor = ref(false)
 const yearOptions = Array.from({ length: 21 }, (_, index) => 2016 + index)
 const nodeForm = reactive({
   nodeType: 'FOLDER' as 'FOLDER' | 'FILE',
@@ -396,7 +392,7 @@ function resetForm(type: 'FOLDER' | 'FILE', parent?: DocNode) {
   nodeForm.docYear = parent?.docYear || selectedYear.value || currentYear
   nodeForm.fileType = type === 'FILE' ? 'OTHER' : ''
   nodeForm.workshopDeptId = parent?.workshopDeptId || null
-  folderScopeMode.value = nodeForm.workshopDeptId ? 'WORKSHOP' : 'SECTION'
+  assignWorkshopEditor.value = Boolean(nodeForm.workshopDeptId)
   nodeForm.showUploadProgress = false
   nodeForm.progressTarget = undefined
   issuedFiles.value = []
@@ -420,7 +416,7 @@ function canCreateFileInFolder(node: DocNode) {
   return Boolean(isInternalModule.value
     && node.nodeType === 'FOLDER'
     && isWorkshopUser.value
-    && node.workshopDeptId === auth.user?.deptId)
+    && effectiveWorkshopDeptId(node) === auth.user?.deptId)
 }
 
 function canManageNode(node: DocNode) {
@@ -483,7 +479,7 @@ async function openEditDialog(node: DocNode) {
   editingFileType.value = nodeForm.fileType
   nodeForm.docYear = node.docYear || selectedYear.value || currentYear
   nodeForm.workshopDeptId = node.workshopDeptId || null
-  folderScopeMode.value = nodeForm.workshopDeptId ? 'WORKSHOP' : 'SECTION'
+  assignWorkshopEditor.value = Boolean(nodeForm.workshopDeptId)
   nodeForm.showUploadProgress = node.showUploadProgress !== 0
   nodeForm.progressTarget = node.progressTarget
   issuedFiles.value = []
@@ -497,8 +493,8 @@ async function openEditDialog(node: DocNode) {
   nodeDialogOpen.value = true
 }
 
-function handleFolderScopeModeChange(mode: string | number | boolean | undefined) {
-  if (mode === 'SECTION') nodeForm.workshopDeptId = null
+function handleAssignWorkshopEditorChange(checked: string | number | boolean | undefined) {
+  if (!checked) nodeForm.workshopDeptId = null
 }
 
 async function submitNode() {
@@ -520,7 +516,7 @@ async function submitNode() {
     return
   }
   if (nodeForm.nodeType === 'FOLDER' && isInternalModule.value
-    && folderScopeMode.value === 'WORKSHOP' && !nodeForm.workshopDeptId) {
+    && assignWorkshopEditor.value && !nodeForm.workshopDeptId) {
     ElMessage.warning('请选择车间')
     return
   }
@@ -533,7 +529,9 @@ async function submitNode() {
     docYear: nodeForm.docYear,
     contentHtml: '',
     fileType: nodeForm.fileType,
-    workshopDeptId: nodeForm.nodeType === 'FOLDER' && isInternalModule.value ? nodeForm.workshopDeptId : null,
+    workshopDeptId: nodeForm.nodeType === 'FOLDER' && isInternalModule.value && assignWorkshopEditor.value
+      ? nodeForm.workshopDeptId
+      : null,
     showUploadProgress: nodeForm.nodeType === 'FOLDER' && isInternalModule.value && nodeForm.showUploadProgress,
     progressTarget: nodeForm.nodeType === 'FOLDER' && isInternalModule.value && nodeForm.showUploadProgress
       ? nodeForm.progressTarget

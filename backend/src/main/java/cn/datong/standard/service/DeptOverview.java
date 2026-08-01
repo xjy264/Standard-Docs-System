@@ -9,6 +9,7 @@ public record DeptOverview(
         String deptCode,
         Integer sortOrder,
         String status,
+        String deptType,
         long userCount,
         long fileCount,
         List<String> adminNames,

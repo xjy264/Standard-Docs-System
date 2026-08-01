@@ -269,7 +269,7 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void workshopTreeExcludesUploadNodesAndKeepsOnlyNecessaryAncestors() {
+    void workshopTreeIncludesUnassignedReadOnlyNodesAndHidesOtherWorkshopNodes() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
@@ -283,6 +283,8 @@ class DocWorkspaceServiceTest {
         otherFolder.setWorkshopDeptId(6L);
         SysDocNode unassignedFolder = node(4L, 2L, 1L, "FOLDER", "待分配资料", null, 2, 30);
         unassignedFolder.setModuleType("INTERNAL");
+        SysDocNode unassignedFile = node(7L, 2L, 4L, "FILE", "共享通知", 10L, 3, 10);
+        unassignedFile.setModuleType("INTERNAL");
         SysDocNode ownFile = node(5L, 2L, 2L, "FILE", "检查记录", 8L, 3, 10);
         ownFile.setModuleType("INTERNAL");
         ownFile.setWorkshopDeptId(5L);
@@ -293,17 +295,63 @@ class DocWorkspaceServiceTest {
         issued.setModuleType("INTERNAL");
         SysDocItem upload = item(9L, null, 2L, true);
         upload.setModuleType("INTERNAL");
-        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root, ownFolder, otherFolder, unassignedFolder, ownFile, uploadFile));
-        when(fx.itemMapper.selectList(any())).thenReturn(List.of(issued, upload));
+        SysDocItem shared = item(10L, null, 2L, false);
+        shared.setModuleType("INTERNAL");
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(root, ownFolder, otherFolder, unassignedFolder, ownFile, uploadFile, unassignedFile));
+        when(fx.itemMapper.selectList(any())).thenReturn(List.of(issued, upload, shared));
 
         List<SysDocNode> tree = fx.service.documentTree(20L, 5L, false, 2L, null, "INTERNAL");
 
         assertThat(tree).extracting(SysDocNode::getNodeName).containsExactly("内业资料");
         assertThat(tree.getFirst().getChildren()).extracting(SysDocNode::getNodeName)
-                .containsExactly("房建车间资料");
+                .containsExactly("房建车间资料", "待分配资料");
         assertThat(tree.getFirst().getChildren().getFirst().getChildren())
                 .extracting(SysDocNode::getNodeName)
                 .containsExactly("检查记录");
+        assertThat(tree.getFirst().getChildren().get(1).getChildren())
+                .extracting(SysDocNode::getNodeName)
+                .containsExactly("共享通知");
+    }
+
+    @Test
+    void workshopUserCanReadAttachmentFromUnassignedInternalFolder() {
+        Fixtures fx = fixtures();
+        SysDocItemAttachment attachment = itemAttachment(12L, 9L, "共享通知.pdf", "doc-items/shared.pdf");
+        SysDocItem item = item(9L, null, 2L, false);
+        item.setModuleType("INTERNAL");
+        SysDocNode fileNode = node(20L, 2L, 10L, "FILE", "共享通知", 9L, 2, 10);
+        fileNode.setModuleType("INTERNAL");
+        when(fx.itemAttachmentMapper.selectById(12L)).thenReturn(attachment);
+        when(fx.itemMapper.selectById(9L)).thenReturn(item);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(fileNode));
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+
+        assertThat(fx.service.requireItemAttachment(20L, 5L, false, 12L)).isSameAs(attachment);
+    }
+
+    @Test
+    void workshopUserCannotReadAttachmentFromConflictingWorkshopPath() {
+        Fixtures fx = fixtures();
+        SysDocItemAttachment attachment = itemAttachment(12L, 9L, "冲突通知.pdf", "doc-items/conflict.pdf");
+        SysDocItem item = item(9L, null, 2L, false);
+        item.setModuleType("INTERNAL");
+        SysDocNode parent = node(10L, 2L, null, "FOLDER", "公寓车间目录", null, 1, 10);
+        parent.setModuleType("INTERNAL");
+        parent.setWorkshopDeptId(6L);
+        SysDocNode fileNode = node(20L, 2L, 10L, "FILE", "冲突通知", 9L, 2, 10);
+        fileNode.setModuleType("INTERNAL");
+        fileNode.setWorkshopDeptId(5L);
+        when(fx.itemAttachmentMapper.selectById(12L)).thenReturn(attachment);
+        when(fx.itemMapper.selectById(9L)).thenReturn(item);
+        when(fx.nodeMapper.selectList(any())).thenReturn(List.of(fileNode));
+        when(fx.nodeMapper.selectById(10L)).thenReturn(parent);
+        when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
+        when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
+
+        assertThatThrownBy(() -> fx.service.requireItemAttachment(20L, 5L, false, 12L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("无权查看该文件");
     }
 
     @Test
@@ -890,7 +938,7 @@ class DocWorkspaceServiceTest {
     }
 
     @Test
-    void workshopDocumentTreeIgnoresLegacyFileVisibilityScope() {
+    void workshopDocumentTreeKeepsSharedFolderWhileIgnoringLegacyFileVisibilityScope() {
         Fixtures fx = fixtures();
         when(fx.deptMapper.selectById(2L)).thenReturn(dept(2L, 1L, "办公室", "SECTION"));
         when(fx.deptMapper.selectById(5L)).thenReturn(dept(5L, 0L, "房建车间", "WORKSHOP"));
@@ -908,7 +956,8 @@ class DocWorkspaceServiceTest {
 
         List<SysDocNode> tree = fx.service.documentTree(20L, 5L, false, 2L, null);
 
-        assertThat(tree).isEmpty();
+        assertThat(tree).extracting(SysDocNode::getNodeName).containsExactly("通知");
+        assertThat(tree.getFirst().getChildren()).isEmpty();
     }
 
     @Test

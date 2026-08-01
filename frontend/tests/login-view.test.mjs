@@ -59,23 +59,26 @@ test('module layout puts home in the top left and removes sidebar home', () => {
   assert.doesNotMatch(layoutView, /<el-menu-item\s+index="\/dashboard">首页<\/el-menu-item>/)
 })
 
-test('console is visible only to super administrators and contains only user management and approvals', () => {
+test('console is visible only to super administrators and exposes organization management', () => {
   assert.match(layoutView, /v-if="canAccessConsole"[\s\S]*router\.push\('\/console\/users'\)[\s\S]*控制台/)
   assert.match(layoutView, /const canAccessConsole = computed\(\(\) => auth\.user\?\.identityType === 'SUPER_ADMIN'\)/)
   assert.doesNotMatch(layoutView, />个人空间</)
   assert.doesNotMatch(layoutView, />资料目录设置</)
   assert.doesNotMatch(layoutView, />大修模板库</)
-  assert.doesNotMatch(layoutView, />组织管理</)
+  assert.match(layoutView, /<el-menu-item index="\/console\/depts">组织管理<\/el-menu-item>/)
   assert.match(layoutView, /<el-menu-item index="\/console\/users">用户管理<\/el-menu-item>/)
   assert.match(layoutView, /<el-menu-item index="\/console\/approvals">注册审批<\/el-menu-item>/)
 })
 
-test('router retires old console pages and redirects ordinary users away from console routes', () => {
+test('router restores organization management and redirects ordinary users away from console routes', () => {
   assert.doesNotMatch(routerSource, /import PersonalSpaceView/)
   assert.doesNotMatch(routerSource, /import DocRootFolderSettingsView/)
   assert.doesNotMatch(routerSource, /import RepairProjectTemplateView/)
   assert.doesNotMatch(routerSource, /path:\s*'console\/(personal|doc-root-folders|repair-project-templates)'/)
   assert.match(routerSource, /path:\s*'console',\s*redirect:\s*'\/console\/users'/)
+  assert.match(routerSource, /import DeptView/)
+  assert.match(routerSource, /path:\s*'console\/depts',\s*component:\s*DeptView/)
+  assert.doesNotMatch(routerSource, /['"]\/console\/depts['"][,\s]/)
   assert.match(routerSource, /RETIRED_CONSOLE_PATHS/)
   assert.match(routerSource, /to\.path\.startsWith\('\/console'\)[\s\S]*!canAccessConsole[\s\S]*return '\/internal'/)
   assert.match(routerSource, /RETIRED_CONSOLE_PATHS\.has\(to\.path\)[\s\S]*canAccessConsole\s*\?\s*'\/console\/users'\s*:\s*'\/internal'/)
@@ -115,10 +118,14 @@ test('org files view restores completion progress without workshop upload gates'
   assert.match(orgFilesView, /isInternalModule/)
 })
 
-test('organization console renders fixed navigation departments as read only', () => {
-  assert.match(deptView, /fixedNavigation/)
-  assert.match(deptView, />固定侧边栏</)
-  assert.match(deptView, /v-if="!row\.fixedNavigation"[\s\S]*@click="edit\(row\)"/)
+test('organization console uses fixed section and workshop groups', () => {
+  assert.match(deptView, />科室<\/h3>/)
+  assert.match(deptView, />车间<\/h3>/)
+  assert.match(deptView, />新增科室</)
+  assert.match(deptView, />新增车间</)
+  assert.match(deptView, /deptType\s*===\s*'SECTION'/)
+  assert.match(deptView, /deptType\s*===\s*'WORKSHOP'/)
+  assert.doesNotMatch(deptView, /上级 ID/)
 })
 
 test('internal workshop file creation is not gated by folder upload config', () => {

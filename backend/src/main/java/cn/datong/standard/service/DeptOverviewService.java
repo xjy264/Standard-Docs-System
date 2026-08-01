@@ -49,7 +49,8 @@ public class DeptOverviewService {
                 .collect(Collectors.groupingBy(sectionDeptId -> sectionDeptId, Collectors.counting()));
 
         return depts.stream()
-                .filter(dept -> !FixedDocNavigation.isDocSection(dept))
+                .filter(dept -> "SECTION".equalsIgnoreCase(dept.getDeptType())
+                        || "WORKSHOP".equalsIgnoreCase(dept.getDeptType()))
                 .sorted(Comparator.comparing(SysDept::getSortOrder, Comparator.nullsLast(Integer::compareTo)))
                 .map(dept -> toOverview(dept, usersByDept.getOrDefault(dept.getId(), List.of()),
                         fileCountByDept.getOrDefault(dept.getId(), 0L)))
@@ -64,12 +65,13 @@ public class DeptOverviewService {
                 dept.getDeptCode(),
                 dept.getSortOrder(),
                 dept.getStatus(),
+                dept.getDeptType(),
                 users.size(),
                 fileCount,
                 List.of(),
                 false,
                 false,
-                FixedDocNavigation.isFixed(dept)
+                false
         );
     }
 

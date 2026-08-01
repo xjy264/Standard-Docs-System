@@ -29,14 +29,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/depts")
 @RequiredArgsConstructor
 public class DeptController {
-    private static final String FIXED_NAVIGATION_MESSAGE = "固定资料侧边栏不允许修改";
     private final SysDeptMapper deptMapper;
     private final SysUserMapper userMapper;
     private final PermissionService permissionService;
@@ -86,32 +84,21 @@ public class DeptController {
     public ApiResponse<SysDept> create(@RequestBody SysDept dept, HttpServletRequest request) {
         CurrentUser currentUser = SecurityUtils.currentUser();
         requireSuperAdmin(currentUser);
-        rejectFixedNavigation(dept);
-        dept.setCreatedAt(LocalDateTime.now());
-        dept.setUpdatedAt(LocalDateTime.now());
-        dept.setDeleted(0);
-        deptMapper.insert(dept);
-        return ApiResponse.success(dept);
+        return ApiResponse.success(orgAssignmentService.createDept(dept));
     }
 
     @PutMapping("/{id}")
     public ApiResponse<SysDept> update(@PathVariable Long id, @RequestBody SysDept dept) {
         CurrentUser currentUser = SecurityUtils.currentUser();
         requireSuperAdmin(currentUser);
-        rejectFixedNavigation(deptMapper.selectById(id));
-        rejectFixedNavigation(dept);
-        dept.setId(id);
-        dept.setUpdatedAt(LocalDateTime.now());
-        deptMapper.updateById(dept);
-        return ApiResponse.success(deptMapper.selectById(id));
+        return ApiResponse.success(orgAssignmentService.updateDept(id, dept));
     }
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         CurrentUser currentUser = SecurityUtils.currentUser();
         requireSuperAdmin(currentUser);
-        rejectFixedNavigation(deptMapper.selectById(id));
-        deptMapper.deleteById(id);
+        orgAssignmentService.deleteDept(id);
         return ApiResponse.success();
     }
 
@@ -127,10 +114,4 @@ public class DeptController {
         }
     }
 
-    private void rejectFixedNavigation(SysDept dept) {
-        if (FixedDocNavigation.isFixed(dept)
-                || dept != null && FixedDocNavigation.isFixedName(dept.getDeptName())) {
-            throw new cn.datong.standard.common.BusinessException(403, FIXED_NAVIGATION_MESSAGE);
-        }
-    }
 }

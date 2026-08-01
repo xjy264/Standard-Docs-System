@@ -24,7 +24,7 @@ import static org.mockito.Mockito.when;
 class DeptOverviewServiceTest {
 
     @Test
-    void overviewCountsDirectUsersAndFilesAndAdminStatus() {
+    void overviewReturnsOnlyAssignableSectionAndWorkshopOrganizations() {
         SysDeptMapper deptMapper = mock(SysDeptMapper.class);
         SysUserMapper userMapper = mock(SysUserMapper.class);
         SysDocCategoryMapper categoryMapper = mock(SysDocCategoryMapper.class);
@@ -39,10 +39,10 @@ class DeptOverviewServiceTest {
         adminRole.setUserId(10L);
         adminRole.setRoleId(2L);
         when(deptMapper.selectList(any())).thenReturn(List.of(
-                dept(24L, 0L, "机关"),
+                dept(24L, 0L, "机关", "AGENCY", "AGENCY"),
                 dept(25L, 24L, "计划财务科", "SECTION", "FINANCE"),
-                dept(26L, 25L, "下级组织"),
-                dept(7L, 0L, "秦皇岛房建车间"),
+                dept(26L, 25L, "下级组织", "SECTION", "CHILD_SECTION"),
+                dept(7L, 0L, "秦皇岛房建车间", "WORKSHOP", "QHD_WORKSHOP"),
                 dept(99L, 24L, "技术规章", "DOC_SECTION", "DOC_TECH_RULES")
         ));
         when(userMapper.selectList(any())).thenReturn(List.of(admin, sectionUser, childUser));
@@ -63,14 +63,10 @@ class DeptOverviewServiceTest {
 
         List<DeptOverview> result = service.overview(true);
 
-        assertThat(result).filteredOn(item -> item.id().equals(24L)).singleElement()
-                .satisfies(item -> {
-                    assertThat(item.adminRequired()).isFalse();
-                    assertThat(item.missingAdmin()).isFalse();
-                    assertThat(item.adminNames()).isEmpty();
-                    assertThat(item.userCount()).isZero();
-                    assertThat(item.fileCount()).isZero();
-                });
+        assertThat(result).extracting(DeptOverview::id).containsExactlyInAnyOrder(25L, 26L, 7L);
+        assertThat(DeptOverview.class.getRecordComponents())
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .contains("deptType");
         assertThat(result).filteredOn(item -> item.id().equals(25L)).singleElement()
                 .satisfies(item -> {
                     assertThat(item.userCount()).isEqualTo(2);
@@ -88,7 +84,7 @@ class DeptOverviewServiceTest {
                 });
         assertThat(result).noneMatch(item -> item.id().equals(99L));
         assertThat(result).filteredOn(item -> item.id().equals(25L)).singleElement()
-                .satisfies(item -> assertThat(item.fixedNavigation()).isTrue());
+                .satisfies(item -> assertThat(item.fixedNavigation()).isFalse());
     }
 
     private SysDept dept(Long id, Long parentId, String name) {

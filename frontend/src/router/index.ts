@@ -11,6 +11,7 @@ import DocRecycleBinView from '../views/DocRecycleBinView.vue'
 import DocItemDetailView from '../views/DocItemDetailView.vue'
 import UsersView from '../views/UsersView.vue'
 import ApprovalView from '../views/ApprovalView.vue'
+import DeptView from '../views/DeptView.vue'
 
 const RETIRED_CONSOLE_PATHS = new Set([
   '/console/personal',
@@ -18,7 +19,6 @@ const RETIRED_CONSOLE_PATHS = new Set([
   '/console/repair-project-templates',
   '/personal',
   '/console/doc-categories',
-  '/console/depts',
   '/depts',
   '/roles',
   '/permission-matrix',
@@ -54,6 +54,7 @@ const router = createRouter({
         { path: 'console', redirect: '/console/users' },
         { path: 'console/users', component: UsersView },
         { path: 'console/approvals', component: ApprovalView },
+        { path: 'console/depts', component: DeptView },
         { path: 'approvals', redirect: '/console/approvals' },
         { path: 'users', redirect: '/console/users' }
       ]

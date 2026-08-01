@@ -17,6 +17,7 @@
           <template v-if="isConsole">
             <el-menu-item index="/console/users">用户管理</el-menu-item>
             <el-menu-item index="/console/approvals">注册审批</el-menu-item>
+            <el-menu-item index="/console/depts">组织管理</el-menu-item>
           </template>
           <template v-else>
             <el-menu-item v-for="dept in navigation" :key="dept.id" :index="`/${moduleBase}/${dept.id}`">{{ dept.deptName }}</el-menu-item>
