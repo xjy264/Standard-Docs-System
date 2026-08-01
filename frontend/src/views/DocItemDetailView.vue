@@ -4,243 +4,76 @@
       <div>
         <el-button link type="primary" @click="router.push(`/${moduleBase}/${deptId}?restore=1`)">返回文件菜单</el-button>
         <h2>{{ item?.itemName || '文件详情' }}</h2>
-        <p v-if="item" class="detail-meta">
-          {{ [item.sectionDeptName, item.categoryName, item.docYear, '文件'].filter(Boolean).join(' / ') }}
-        </p>
+        <p v-if="item" class="detail-meta">{{ [item.sectionDeptName, item.categoryName, item.docYear, '文件'].filter(Boolean).join(' / ') }}</p>
       </div>
-      <div class="header-actions">
-        <el-button v-if="canManageSection && !primaryAttachment" type="primary" @click="openIssuedUpload">上传文件</el-button>
-        <el-button v-if="canManageSection && legacyUploadTask" @click="openRecords">车间提交记录</el-button>
-      </div>
+      <el-button v-if="canManageFile && !primaryAttachment" type="primary" @click="attachmentUploadOpen = true">上传文件</el-button>
     </div>
+
+    <section v-if="item?.contentHtml" class="detail-content">
+      <div class="section-heading"><h3>文件内容</h3></div>
+      <div class="rich-content" v-html="item.contentHtml"></div>
+    </section>
 
     <section class="detail-content">
       <div class="section-heading preview-heading">
         <h3>文件预览</h3>
-        <div v-if="primaryAttachment" class="preview-heading-actions">
-          <el-button type="primary" plain @click="downloadIssuedAttachment(primaryAttachment)">下载文件</el-button>
-        </div>
+        <el-button v-if="primaryAttachment" type="primary" plain @click="downloadAttachment(primaryAttachment)">下载文件</el-button>
       </div>
-      <div v-if="item?.issuedAttachments?.length" class="inline-preview-section">
-        <div class="preview-paper">
-          <iframe
-            v-if="inlinePreviewKind === 'PDF' && inlinePreviewUrl"
-            class="pdf-preview-frame"
-            :src="inlinePreviewUrl"
-            title="PDF 文件预览"
-          ></iframe>
-          <img
-            v-else-if="inlinePreviewKind === 'IMAGE' && inlinePreviewUrl"
-            class="image-preview"
-            :src="inlinePreviewUrl"
-            alt="image preview"
-          />
-          <div v-else-if="inlinePreviewKind === 'ONLYOFFICE'" id="onlyoffice-inline-preview-host" class="office-preview-host"></div>
-          <div v-else class="preview-placeholder">
-            <p>{{ inlinePreviewMessage }}</p>
-          </div>
-        </div>
+      <div v-if="primaryAttachment" class="preview-paper">
+        <iframe v-if="inlinePreviewKind === 'PDF' && inlinePreviewUrl" class="preview-content" :src="inlinePreviewUrl" title="PDF 文件预览"></iframe>
+        <img v-else-if="inlinePreviewKind === 'IMAGE' && inlinePreviewUrl" class="preview-content image-preview" :src="inlinePreviewUrl" alt="image preview" />
+        <div v-else-if="inlinePreviewKind === 'ONLYOFFICE'" id="onlyoffice-inline-preview-host" class="preview-content"></div>
+        <div v-else class="preview-placeholder"><p>{{ inlinePreviewMessage }}</p></div>
       </div>
       <el-empty v-else description="暂无文件" />
     </section>
 
-    <section v-if="showLegacySubmitPanel" class="detail-content">
-      <div class="section-heading">
-        <h3>车间提交文件</h3>
-      </div>
-      <div class="upload-task-status">
-        <el-tag v-if="submissionStatus" type="success">已提交</el-tag>
-        <el-tag v-else-if="deadlineExpired" type="danger">已截止</el-tag>
-        <el-tag v-else type="info">待提交</el-tag>
-        <span>{{ isSingleMode ? '每车间限提交一次' : '可多次提交' }}</span>
-        <span v-if="item?.uploadDeadline">截止时间：{{ formatDateTime(item.uploadDeadline) }}</span>
-      </div>
-      <el-table :data="item?.requirements || []" border>
-        <el-table-column prop="requirementName" label="收集内容" min-width="220" />
-        <el-table-column prop="description" label="说明" min-width="220">
-          <template #default="{ row }">
-            <span>{{ row.description || '无' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="提交文件" min-width="260">
-          <template #default="{ row }">
-            <div class="requirement-upload-cell">
-              <span class="selected-file-name">
-                {{ selectedRequirementFiles[row.id]?.name || (canUploadAttachment ? '未选择' : submissionStatus ? '已提交' : '不可提交') }}
-              </span>
-              <el-upload
-                v-if="canUploadAttachment"
-                :auto-upload="false"
-                :show-file-list="false"
-                :disabled="submitting"
-                :on-change="onRequirementFileChange(row)"
-              >
-                <el-button link type="primary" :disabled="submitting">选择文件</el-button>
-              </el-upload>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="canUploadAttachment" class="upload-actions inline-upload-actions">
-        <el-button type="primary" :loading="submitting" @click="submitAttachment">提交文件</el-button>
-      </div>
-    </section>
-
-    <section v-if="legacyUploadTask && displayedSubmissions.length" class="detail-content">
-      <div class="section-heading">
-        <h3>{{ displayedSubmissionTitle }}</h3>
-      </div>
-      <el-table :data="displayedSubmissions" border>
-        <el-table-column label="上传时间" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.submittedAt) }}</template>
-        </el-table-column>
-        <el-table-column prop="submitterDeptName" label="所属组织" width="150" />
-        <el-table-column prop="uploadUserName" label="上传人" width="120" />
-        <el-table-column label="文件" min-width="260">
-          <template #default="{ row }">
-            <div v-if="row.attachments?.length" class="attachment-links">
-              <el-button
-                v-for="attachment in row.attachments"
-                :key="attachment.id"
-                link
-                type="primary"
-                @click="downloadAttachment(attachment)"
-              >
-                {{ attachment.requirementName || attachment.originalFileName }}
-              </el-button>
-            </div>
-            <span v-else>已上传</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="100">
-          <template #default="{ row }">
-            <el-button v-if="legacyRecordsEditable && row.deleteAllowed" link type="danger" @click="deleteSubmission(row)">删除</el-button>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-      </el-table>
-    </section>
-
-    <el-dialog v-model="issuedUploadOpen" title="上传文件" width="720px" @closed="resetIssuedUpload">
-      <div v-if="selectedIssuedAttachmentFile" class="selected-upload-card">
-        <span>待上传：{{ selectedIssuedAttachmentFile.name }}</span>
-        <el-button link type="danger" @click="removePendingIssuedFile">移除</el-button>
+    <el-dialog v-model="attachmentUploadOpen" title="上传文件" width="720px" @closed="resetAttachmentUpload">
+      <div v-if="selectedAttachmentFile" class="selected-upload-card">
+        <span>待上传：{{ selectedAttachmentFile.name }}</span>
+        <el-button link type="danger" @click="resetAttachmentUpload">移除</el-button>
       </div>
       <el-upload
         v-else
-        ref="issuedUploadRef"
+        ref="attachmentUploadRef"
         class="attachment-upload"
         drag
         :auto-upload="false"
         :limit="1"
-        :on-change="onIssuedFileChange"
-        :on-remove="onIssuedFileRemove"
-        :on-exceed="onIssuedFileExceed"
+        :on-change="onAttachmentFileChange"
+        :on-remove="onAttachmentFileChange"
+        :on-exceed="() => ElMessage.warning('一次只能上传一个文件')"
       >
         <div>拖拽文件到此处，或点击选择文件</div>
       </el-upload>
       <div class="upload-actions">
-        <el-button type="primary" :loading="submittingIssued" @click="submitIssuedAttachments">上传文件</el-button>
+        <el-button type="primary" :loading="uploading" @click="submitAttachments">上传文件</el-button>
       </div>
     </el-dialog>
-
-    <el-dialog v-model="recordsOpen" title="车间提交记录" width="980px">
-      <el-table :data="records" stripe>
-        <el-table-column label="上传时间" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.submittedAt) }}</template>
-        </el-table-column>
-        <el-table-column prop="submitterDeptName" label="所属车间" width="150" />
-        <el-table-column prop="uploadUserName" label="上传人" width="120" />
-        <el-table-column label="文件下载" min-width="260">
-          <template #default="{ row }">
-            <div class="attachment-links">
-              <el-button
-                v-for="attachment in row.attachments || []"
-                :key="attachment.id"
-                link
-                type="primary"
-                @click="downloadAttachment(attachment)"
-              >
-                {{ attachment.requirementName || attachment.originalFileName }}
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="100">
-          <template #default="{ row }">
-            <el-button v-if="legacyRecordsEditable && row.deleteAllowed" link type="danger" @click="deleteSubmission(row)">删除</el-button>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-dialog>
-
   </div>
 </template>
 
 <script setup lang="ts">
-import { ElMessage, ElMessageBox, type UploadFile, type UploadFiles, type UploadRawFile } from 'element-plus'
+import { ElMessage, type UploadFile, type UploadFiles, type UploadRawFile } from 'element-plus'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { apiDelete, apiGet, http } from '../api/http'
+import { apiGet, http } from '../api/http'
 import { useAuthStore } from '../stores/auth'
-import { apiDateTimeToTimestamp, formatDateTime } from '../utils/dateTime'
-
-interface DocUploadRequirement {
-  id: number
-  requirementName: string
-  description?: string
-  sortOrder: number
-}
 
 interface DocItemAttachment {
   id: number
   originalFileName: string
-  createdAt: string
   extension?: string
 }
 
 interface DocItem {
   id: number
-  categoryId?: number
   itemName: string
   contentHtml?: string
-  attachmentEnabled: number
   categoryName?: string
-  sectionDeptId?: number
   sectionDeptName?: string
   docYear?: number
-  businessType?: 'UPLOAD' | 'ISSUED'
-  submitterMode?: 'SINGLE' | 'MULTIPLE'
-  workshopUploadEnabled?: number
-  uploadDeadline?: string
-  submissionCount?: number
-  requirements?: DocUploadRequirement[]
   issuedAttachments?: DocItemAttachment[]
-}
-
-interface DocAttachment {
-  id: number
-  submissionId?: number
-  requirementName?: string
-  originalFileName: string
-}
-
-interface DocSubmission {
-  id: number
-  itemName: string
-  categoryName?: string
-  sectionDeptName: string
-  submitterDeptId?: number
-  uploadUserId?: number
-  submitterDeptName: string
-  uploadUserName: string
-  submittedAt: string
-  attachmentCount: number
-  ownSubmission?: boolean
-  downloadAllowed?: boolean
-  deleteAllowed?: boolean
-  attachments?: DocAttachment[]
 }
 
 interface AttachmentPreview {
@@ -259,197 +92,62 @@ const deptId = computed(() => Number(route.params.deptId))
 const itemId = computed(() => Number(route.params.itemId))
 const moduleBase = computed(() => route.path.startsWith('/rules') ? 'rules' : 'internal')
 const item = ref<DocItem>()
-const recordsOpen = ref(false)
-const issuedUploadOpen = ref(false)
-const records = ref<DocSubmission[]>([])
-const mySubmission = ref<DocSubmission | null>(null)
-const selectedRequirementFiles = ref<Record<number, { raw: UploadRawFile; name: string }>>({})
-const issuedAttachmentFiles = ref<UploadRawFile[]>([])
-const issuedUploadRef = ref<any>()
-const submitting = ref(false)
-const submittingIssued = ref(false)
+const attachmentUploadOpen = ref(false)
+const attachmentFiles = ref<UploadRawFile[]>([])
+const attachmentUploadRef = ref<any>()
+const uploading = ref(false)
 const inlinePreviewKind = ref<'PDF' | 'IMAGE' | 'ONLYOFFICE' | 'MESSAGE'>('MESSAGE')
 const inlinePreviewUrl = ref('')
 const inlinePreviewMessage = ref('暂无可预览文件')
 
-const legacyUploadTask = computed(() => Boolean(item.value?.businessType === 'UPLOAD' && (item.value?.workshopUploadEnabled || item.value?.attachmentEnabled)))
-const workshopUploadEnabled = legacyUploadTask
-const showLegacySubmitPanel = computed(() => false)
-const legacyRecordsEditable = false
-const canManageSection = computed(() => Boolean(auth.user?.isSuperAdmin) || auth.user?.deptId === item.value?.sectionDeptId)
-const deadlineExpired = computed(() => Boolean(item.value?.uploadDeadline && apiDateTimeToTimestamp(item.value.uploadDeadline) < Date.now()))
 const primaryAttachment = computed(() => item.value?.issuedAttachments?.[0])
-const submitterMode = computed(() => item.value?.submitterMode || 'SINGLE')
-const isSingleMode = computed(() => submitterMode.value === 'SINGLE')
-const selectedIssuedAttachmentFile = computed(() => issuedAttachmentFiles.value[0])
-const mySubmissions = ref<DocSubmission[]>([])
-const submissionStatus = computed(() => mySubmission.value)
-const displayedSubmissions = computed(() => {
-  if (!workshopUploadEnabled.value) {
-    return []
-  }
-  if (isSingleMode.value) {
-    return mySubmission.value ? [mySubmission.value] : []
-  }
-  return mySubmissions.value
-})
-const displayedSubmissionTitle = computed(() =>
-  isSingleMode.value && !displayedSubmissions.value.some((submission) => submission.ownSubmission)
-    ? '本车间提交'
-    : '我的提交'
+const selectedAttachmentFile = computed(() => attachmentFiles.value[0])
+const canManageFile = computed(() =>
+  auth.user?.identityType === 'SUPER_ADMIN'
+  || auth.user?.identityType === 'SECTION_USER'
+  || (auth.user?.identityType === 'WORKSHOP_USER' && moduleBase.value === 'internal')
 )
-const canUploadAttachment = computed(() => {
-  if (!workshopUploadEnabled.value || deadlineExpired.value) {
-    return false
-  }
-  return !isSingleMode.value || !submissionStatus.value
-})
 
 async function load() {
-  resetUpload()
+  resetAttachmentUpload()
   destroyOfficePreview()
   inlinePreviewKind.value = 'MESSAGE'
   inlinePreviewUrl.value = ''
   inlinePreviewMessage.value = '正在加载预览'
   item.value = await apiGet<DocItem>(`/doc-items/${itemId.value}`)
-  if (legacyUploadTask.value) {
-    const [status, submissions] = await Promise.all([
-      apiGet<DocSubmission | null>(`/doc-items/${itemId.value}/my-submission`),
-      apiGet<DocSubmission[]>(`/doc-items/${itemId.value}/submissions`)
-    ])
-    mySubmission.value = status
-    mySubmissions.value = submissions.filter((submission) => submission.ownSubmission || submission.uploadUserId === auth.user?.id)
-  } else {
-    mySubmission.value = null
-    mySubmissions.value = []
-  }
   await loadPrimaryPreview()
 }
 
-function selectRequirementFile(row: DocUploadRequirement, file: UploadFile) {
-  if (!row.id || !file.raw) {
-    return
-  }
-  selectedRequirementFiles.value = {
-    ...selectedRequirementFiles.value,
-    [row.id]: { raw: file.raw, name: file.name }
-  }
+function onAttachmentFileChange(_file: UploadFile, files: UploadFiles) {
+  attachmentFiles.value = files.slice(0, 1)
+    .map((file) => file.raw)
+    .filter((file): file is UploadRawFile => Boolean(file))
 }
 
-function onRequirementFileChange(row: DocUploadRequirement) {
-  return (file: UploadFile) => selectRequirementFile(row, file)
-}
-
-async function submitAttachment() {
-  const requirements = item.value?.requirements || []
-  if (!requirements.length) {
-    ElMessage.warning('该文件未配置上传收集项')
-    return
-  }
-  const missing = requirements.find((requirement) => !selectedRequirementFiles.value[requirement.id])
-  if (missing) {
-    ElMessage.warning(`请选择“${missing.requirementName}”文件`)
-    return
-  }
-  submitting.value = true
-  try {
-    const form = new FormData()
-    requirements.forEach((requirement) => {
-      form.append('requirementIds', String(requirement.id))
-      form.append('files', selectedRequirementFiles.value[requirement.id].raw)
-    })
-    await http.post(`/doc-items/${itemId.value}/submissions`, form)
-    ElMessage.success('上传成功')
-    resetUpload()
-    await load()
-  } finally {
-    submitting.value = false
-  }
-}
-
-function resetUpload() {
-  selectedRequirementFiles.value = {}
-}
-
-function onIssuedFileChange(_file: UploadFile, files: UploadFiles) {
-  syncIssuedFiles(files)
-}
-
-function onIssuedFileRemove(_file: UploadFile, files: UploadFiles) {
-  syncIssuedFiles(files)
-}
-
-function syncIssuedFiles(files: UploadFiles) {
-  issuedAttachmentFiles.value = files.slice(0, 1).map((file) => file.raw).filter((file): file is UploadRawFile => Boolean(file))
-}
-
-function onIssuedFileExceed() {
-  ElMessage.warning('一次只能上传一个文件')
-}
-
-function openIssuedUpload() {
-  if (primaryAttachment.value) {
-    return
-  }
-  issuedUploadOpen.value = true
-}
-
-async function submitIssuedAttachments() {
-  if (primaryAttachment.value) {
-    return
-  }
-  if (!issuedAttachmentFiles.value.length) {
+async function submitAttachments() {
+  if (!selectedAttachmentFile.value) {
     ElMessage.warning('请选择文件')
     return
   }
-  if (issuedAttachmentFiles.value.length !== 1) {
-    ElMessage.warning('一次只能上传一个文件')
-    return
-  }
-  submittingIssued.value = true
+  uploading.value = true
   try {
     const form = new FormData()
-    issuedAttachmentFiles.value.forEach((file) => form.append('files', file))
+    form.append('files', selectedAttachmentFile.value)
     await http.post(`/doc-items/${itemId.value}/body-attachments`, form)
     ElMessage.success('上传成功')
-    issuedUploadOpen.value = false
+    attachmentUploadOpen.value = false
     await load()
   } finally {
-    submittingIssued.value = false
+    uploading.value = false
   }
 }
 
-function resetIssuedUpload() {
-  issuedAttachmentFiles.value = []
-  issuedUploadRef.value?.clearFiles()
+function resetAttachmentUpload() {
+  attachmentFiles.value = []
+  attachmentUploadRef.value?.clearFiles()
 }
 
-function removePendingIssuedFile() {
-  issuedAttachmentFiles.value = []
-  issuedUploadRef.value?.clearFiles()
-}
-
-async function openRecords() {
-  records.value = await apiGet<DocSubmission[]>(`/doc-items/${itemId.value}/submissions`)
-  recordsOpen.value = true
-}
-
-async function deleteSubmission(submission: DocSubmission) {
-  await ElMessageBox.confirm('确定删除这条提交记录吗？', '删除提交', { type: 'warning' })
-  await apiDelete(`/submissions/${submission.id}`)
-  ElMessage.success('删除成功')
-  if (recordsOpen.value) {
-    records.value = await apiGet<DocSubmission[]>(`/doc-items/${itemId.value}/submissions`)
-  }
-  await load()
-}
-
-async function downloadAttachment(attachment: DocAttachment) {
-  const response = await http.get(`/doc-attachments/${attachment.id}/download`, { responseType: 'blob' })
-  downloadBlob(response.data, attachment.originalFileName || '文件')
-}
-
-async function downloadIssuedAttachment(attachment: DocItemAttachment) {
+async function downloadAttachment(attachment: DocItemAttachment) {
   const response = await http.get(`/doc-item-attachments/${attachment.id}/download`, { responseType: 'blob' })
   downloadBlob(response.data, attachment.originalFileName || '文件')
 }
@@ -484,15 +182,9 @@ async function loadPrimaryPreview() {
 }
 
 async function openOfficePreview(preview: AttachmentPreview, attachment: DocItemAttachment) {
-  if (!preview.documentServerUrl || !preview.url) {
-    inlinePreviewKind.value = 'MESSAGE'
-    inlinePreviewMessage.value = '本地预览服务未启动，请确认 Docker 和 OnlyOffice 已运行'
-    return
-  }
-  const documentServerUrl = preview.documentServerUrl
-  const downloadUrl = preview.url
+  if (!preview.documentServerUrl || !preview.url) return
   try {
-    await loadOnlyOfficeScript(documentServerUrl)
+    await loadOnlyOfficeScript(preview.documentServerUrl)
   } catch {
     inlinePreviewKind.value = 'MESSAGE'
     inlinePreviewMessage.value = '本地预览服务未启动，请确认 Docker 和 OnlyOffice 已运行'
@@ -506,13 +198,12 @@ async function openOfficePreview(preview: AttachmentPreview, attachment: DocItem
       inlinePreviewMessage.value = '本地预览服务未启动，请确认 Docker 和 OnlyOffice 已运行'
       return
     }
-    const fileUrl = onlyOfficeFileUrl(downloadUrl)
     ;(window as any).__docEditor = new DocsAPI.DocEditor('onlyoffice-inline-preview-host', {
       document: {
         fileType: (attachment.extension || preview.fileType || '').toLowerCase(),
         key: `${attachment.id}-${Date.now()}`,
         title: preview.title || attachment.originalFileName,
-        url: fileUrl
+        url: onlyOfficeFileUrl(preview.url as string)
       },
       documentType: onlyOfficeDocumentType(attachment.extension || preview.fileType),
       editorConfig: { lang: 'zh-CN', mode: 'view' },
@@ -525,16 +216,13 @@ async function openOfficePreview(preview: AttachmentPreview, attachment: DocItem
 function onlyOfficeFileUrl(downloadUrl: string) {
   const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname)
   const defaultBase = isLocalHost ? 'http://host.docker.internal:8010' : window.location.origin
-  const base = import.meta.env.VITE_ONLYOFFICE_FILE_BASE || defaultBase
-  return new URL(downloadUrl, base).toString()
+  return new URL(downloadUrl, import.meta.env.VITE_ONLYOFFICE_FILE_BASE || defaultBase).toString()
 }
 
 function loadOnlyOfficeScript(documentServerUrl: string) {
   const scriptUrl = `${documentServerUrl.replace(/\/$/, '')}/web-apps/apps/api/documents/api.js`
   const existing = Array.from(document.scripts).find((script) => script.src === scriptUrl)
-  if (existing) {
-    return Promise.resolve()
-  }
+  if (existing) return Promise.resolve()
   return new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
     script.src = scriptUrl
@@ -553,15 +241,12 @@ function onlyOfficeDocumentType(extension?: string) {
 
 function destroyOfficePreview() {
   const editor = (window as any).__docEditor
-  if (editor?.destroyEditor) {
-    editor.destroyEditor()
-  }
+  if (editor?.destroyEditor) editor.destroyEditor()
   ;(window as any).__docEditor = undefined
 }
 
 function downloadBlob(data: BlobPart, filename: string) {
-  const blob = new Blob([data])
-  const url = URL.createObjectURL(blob)
+  const url = URL.createObjectURL(new Blob([data]))
   const link = document.createElement('a')
   link.href = url
   link.download = filename
@@ -576,223 +261,24 @@ watch(() => [route.path, route.params.itemId], load)
 </script>
 
 <style scoped>
-.doc-detail-page {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.detail-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.header-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.detail-header h2 {
-  margin: 8px 0 0;
-}
-
-.detail-meta {
-  margin: 8px 0 0;
-  color: #637083;
-}
-
-.detail-content {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 18px;
-}
-
-.section-heading {
-  margin-bottom: 14px;
-}
-
-.section-heading h3,
-.issued-attachments h3 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.upload-task-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-  color: #637083;
-}
-
-.requirement-upload-cell {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.selected-file-name {
-  min-width: 0;
-  color: #1f2d3d;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rich-content {
-  min-height: 280px;
-  line-height: 1.8;
-  color: #1f2d3d;
-  word-break: break-word;
-}
-
-.rich-content :deep(p) {
-  margin: 0 0 10px;
-}
-
-.rich-content :deep(img) {
-  max-width: 100%;
-  height: auto;
-}
-
-.rich-content :deep(table) {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 12px 0;
-}
-
-.rich-content :deep(th),
-.rich-content :deep(td) {
-  border: 1px solid var(--line);
-  padding: 8px 10px;
-}
-
-.rich-content :deep(ul),
-.rich-content :deep(ol) {
-  padding-left: 22px;
-  margin: 8px 0 12px;
-}
-
-.rich-content :deep(blockquote) {
-  margin: 12px 0;
-  padding: 8px 12px;
-  border-left: 4px solid #d8e3f2;
-  background: #f7f9fc;
-  color: #4b5b70;
-}
-
-.issued-attachments {
-  margin-top: 18px;
-}
-
-.issued-attachments h3 {
-  margin-bottom: 12px;
-}
-
-.attachment-upload,
-.attachment-upload :deep(.el-upload),
-.attachment-upload :deep(.el-upload-dragger) {
-  width: 100%;
-}
-
-.upload-actions {
-  margin-top: 12px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.inline-upload-actions {
-  margin-top: 14px;
-}
-
-.attachment-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.selected-upload-card {
-  min-height: 46px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: #f8fafc;
-  color: #1f2d3d;
-}
-
-.inline-preview-section {
-  margin-top: 18px;
-}
-
-.preview-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.preview-heading-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.preview-paper {
-  width: min(100%, 880px);
-  aspect-ratio: 210 / 297;
-  margin: 0 auto;
-  background: #fff;
-  border: 1px solid #d8e0ea;
-  box-shadow: 0 18px 42px rgba(31, 45, 61, 0.14);
-  overflow: hidden;
-}
-
-.pdf-preview-frame,
-.image-preview,
-.office-preview-host {
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-
-.image-preview {
-  display: block;
-  object-fit: contain;
-  background: #f6f8fb;
-}
-
-.preview-placeholder {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 28px;
-  color: #637083;
-  text-align: center;
-}
-
-.preview-placeholder p {
-  margin: 0;
-}
-
-@media (max-width: 900px) {
-  .detail-header {
-    flex-direction: column;
-  }
-
-  .header-actions {
-    flex-wrap: wrap;
-  }
-}
+.doc-detail-page { display: flex; flex-direction: column; gap: 14px; }
+.detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.detail-header h2 { margin: 8px 0 0; }
+.detail-meta { margin: 8px 0 0; color: #637083; }
+.detail-content { padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.section-heading { margin-bottom: 14px; }
+.section-heading h3 { margin: 0; font-size: 16px; }
+.preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rich-content { min-height: 120px; color: #1f2d3d; line-height: 1.8; word-break: break-word; }
+.rich-content :deep(img) { max-width: 100%; height: auto; }
+.rich-content :deep(table) { width: 100%; border-collapse: collapse; }
+.rich-content :deep(th), .rich-content :deep(td) { padding: 8px 10px; border: 1px solid var(--line); }
+.preview-paper { width: min(100%, 880px); aspect-ratio: 210 / 297; margin: 0 auto; overflow: hidden; background: #fff; border: 1px solid #d8e0ea; box-shadow: 0 18px 42px rgba(31, 45, 61, 0.14); }
+.preview-content { width: 100%; height: 100%; border: 0; }
+.image-preview { display: block; object-fit: contain; background: #f6f8fb; }
+.preview-placeholder { height: 100%; padding: 28px; display: flex; align-items: center; justify-content: center; color: #637083; text-align: center; }
+.attachment-upload, .attachment-upload :deep(.el-upload), .attachment-upload :deep(.el-upload-dragger) { width: 100%; }
+.upload-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.selected-upload-card { min-height: 46px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #1f2d3d; background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; }
+@media (max-width: 900px) { .detail-header { flex-direction: column; } }
 </style>

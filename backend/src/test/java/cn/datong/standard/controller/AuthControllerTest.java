@@ -3,6 +3,7 @@ package cn.datong.standard.controller;
 import cn.datong.standard.common.ApiResponse;
 import cn.datong.standard.dto.AuthTokenResponse;
 import cn.datong.standard.dto.AuthUser;
+import cn.datong.standard.dto.IdentityType;
 import cn.datong.standard.service.AuthService;
 import cn.datong.standard.service.CaptchaService;
 import org.junit.jupiter.api.Test;
@@ -71,7 +72,8 @@ class AuthControllerTest {
     @Test
     void loginSetsHttpOnlyCookieAndDoesNotExposeTokenInBody() throws Exception {
         AuthService authService = mock(AuthService.class);
-        AuthUser user = new AuthUser(1L, "admin", "系统管理员", "00000000000", 1L, true, true);
+        AuthUser user = new AuthUser(1L, "admin", "系统管理员", "00000000000", 1L, true,
+                IdentityType.SUPER_ADMIN, true);
         when(authService.login(any(), any())).thenReturn(new AuthTokenResponse("token", user, Set.of("*")));
         AuthController controller = new AuthController(
                 mock(CaptchaService.class),

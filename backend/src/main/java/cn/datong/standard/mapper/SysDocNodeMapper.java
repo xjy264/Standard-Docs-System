@@ -24,10 +24,14 @@ public interface SysDocNodeMapper extends BaseMapper<SysDocNode> {
 
     @Update("""
             UPDATE sys_doc_node
-            SET deleted = 0, parent_id = #{targetParentId}, level = #{level}, deleted_at = NULL, deleted_by = NULL, updated_at = NOW()
+            SET deleted = 0, parent_id = #{targetParentId}, level = #{level}, workshop_dept_id = #{workshopDeptId},
+                deleted_at = NULL, deleted_by = NULL, updated_at = NOW()
             WHERE id = #{id} AND deleted = 1
             """)
-    int restoreFileNode(@Param("id") Long id, @Param("targetParentId") Long targetParentId, @Param("level") Integer level);
+    int restoreFileNode(@Param("id") Long id,
+                        @Param("targetParentId") Long targetParentId,
+                        @Param("level") Integer level,
+                        @Param("workshopDeptId") Long workshopDeptId);
 
     @Select("""
             SELECT
@@ -39,7 +43,6 @@ public interface SysDocNodeMapper extends BaseMapper<SysDocNode> {
               node.deleted_at,
               COALESCE(user.real_name, user.username, user.phone) AS deleted_by_name,
               parent.node_name AS original_parent_name,
-              (SELECT COUNT(*) FROM sys_doc_submission submission WHERE submission.item_id = node.item_id) AS submission_count,
               (SELECT COUNT(*) FROM sys_doc_item_attachment attachment
                  WHERE attachment.item_id = node.item_id AND attachment.deleted = 0) AS attachment_count
             FROM sys_doc_node node

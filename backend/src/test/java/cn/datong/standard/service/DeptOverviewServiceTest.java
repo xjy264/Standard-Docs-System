@@ -75,16 +75,16 @@ class DeptOverviewServiceTest {
                 .satisfies(item -> {
                     assertThat(item.userCount()).isEqualTo(2);
                     assertThat(item.fileCount()).isEqualTo(2);
-                    assertThat(item.adminRequired()).isTrue();
+                    assertThat(item.adminRequired()).isFalse();
                     assertThat(item.missingAdmin()).isFalse();
-                    assertThat(item.adminNames()).containsExactly("何悦");
+                    assertThat(item.adminNames()).isEmpty();
                 });
         assertThat(result).filteredOn(item -> item.id().equals(26L)).singleElement()
                 .satisfies(item -> {
                     assertThat(item.userCount()).isEqualTo(1);
                     assertThat(item.fileCount()).isEqualTo(1);
-                    assertThat(item.adminRequired()).isTrue();
-                    assertThat(item.missingAdmin()).isTrue();
+                    assertThat(item.adminRequired()).isFalse();
+                    assertThat(item.missingAdmin()).isFalse();
                 });
         assertThat(result).noneMatch(item -> item.id().equals(99L));
         assertThat(result).filteredOn(item -> item.id().equals(25L)).singleElement()

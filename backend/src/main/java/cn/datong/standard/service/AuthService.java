@@ -90,10 +90,11 @@ public class AuthService {
             logService.login(phone, user.getId(), "FAIL", reason, servletRequest);
             throw new BusinessException(reason);
         }
+        orgAssignmentService.requireAssignableDept(user.getDeptId());
         user.setLastLoginTime(LocalDateTime.now());
         userMapper.updateById(user);
         String token = jwtTokenProvider.createToken(user.getId());
-        Set<String> permissions = permissionService.getEffectivePermissions(user.getId(), Boolean.TRUE.equals(user.getIsSuperAdmin()));
+        Set<String> permissions = compatibilityPermissions(user);
         if (loginAttemptService != null) {
             loginAttemptService.clear(phone, servletRequest);
         }
@@ -106,6 +107,7 @@ public class AuthService {
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
+        orgAssignmentService.requireAssignableDept(user.getDeptId());
         return authUser(user);
     }
 
@@ -114,15 +116,16 @@ public class AuthService {
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
-        return new AuthSessionResponse(authUser(user),
-                permissionService.getEffectivePermissions(user.getId(), Boolean.TRUE.equals(user.getIsSuperAdmin())));
+        orgAssignmentService.requireAssignableDept(user.getDeptId());
+        return new AuthSessionResponse(authUser(user), compatibilityPermissions(user));
     }
 
     private AuthUser authUser(SysUser user) {
-        boolean superAdmin = Boolean.TRUE.equals(user.getIsSuperAdmin());
-        Set<Long> adminUserIds = superAdmin ? Set.of() : orgAssignmentService.adminUserIds();
-        boolean admin = superAdmin || adminUserIds != null && adminUserIds.contains(user.getId());
-        return AuthUser.of(user, admin);
+        return AuthUser.of(user, orgAssignmentService.identityType(user));
+    }
+
+    private Set<String> compatibilityPermissions(SysUser user) {
+        return Boolean.TRUE.equals(user.getIsSuperAdmin()) ? Set.of("*") : Set.of();
     }
 
     private String loginBlockedMessage(SysUser user) {

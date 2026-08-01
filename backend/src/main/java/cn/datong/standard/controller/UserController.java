@@ -53,27 +53,27 @@ public class UserController {
                                             @RequestParam(required = false) String realName,
                                             @RequestParam(required = false) String phone) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "user:view");
+        requireSuperAdmin(currentUser);
         return ApiResponse.success(userAdminService.listUserViews(deptId, keyword, realName, phone, currentUser));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<UserView> detail(@PathVariable Long id) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "user:view");
+        requireSuperAdmin(currentUser);
         return ApiResponse.success(userAdminService.userView(id, currentUser));
     }
 
     @PostMapping
     public ApiResponse<SysUser> create(@RequestBody SysUser user) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        requireUserManager(currentUser);
-        userAdminService.requireCreateInManagedDept(currentUser, user.getDeptId());
+        requireSuperAdmin(currentUser);
+        orgAssignmentService.requireAssignableDept(user.getDeptId());
         user.setUsername(user.getPhone());
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setStatus("ENABLED");
         user.setApprovalStatus("APPROVED");
-        user.setIsSuperAdmin(Boolean.TRUE.equals(user.getIsSuperAdmin()));
+        user.setIsSuperAdmin(false);
         user.setCreatedAt(LocalDateTime.now());
         user.setUpdatedAt(LocalDateTime.now());
         user.setDeleted(0);
@@ -84,30 +84,32 @@ public class UserController {
     @PutMapping("/{id}")
     public ApiResponse<SysUser> update(@PathVariable Long id, @RequestBody SysUser user) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        requireUserManager(currentUser);
-        userAdminService.requireSameDeptManage(currentUser, id);
+        requireSuperAdmin(currentUser);
         if (user.getDeptId() != null) {
-            userAdminService.requireCreateInManagedDept(currentUser, user.getDeptId());
+            orgAssignmentService.requireAssignableDept(user.getDeptId());
         }
         user.setId(id);
         if (user.getPhone() != null && !user.getPhone().isBlank()) {
             user.setUsername(user.getPhone());
         }
         user.setPassword(null);
+        user.setIsSuperAdmin(null);
+        user.setStatus(null);
+        user.setApprovalStatus(null);
         user.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(user);
         return ApiResponse.success(userMapper.selectById(id));
     }
 
     @PostMapping("/{id}/disable")
-    public ApiResponse<Void> disable(@PathVariable Long id) {
-        setStatus(id, "DISABLED");
+    public ApiResponse<Void> disable(@PathVariable Long id, HttpServletRequest request) {
+        setStatus(id, "DISABLED", request);
         return ApiResponse.success();
     }
 
     @PostMapping("/{id}/enable")
-    public ApiResponse<Void> enable(@PathVariable Long id) {
-        setStatus(id, "ENABLED");
+    public ApiResponse<Void> enable(@PathVariable Long id, HttpServletRequest request) {
+        setStatus(id, "ENABLED", request);
         return ApiResponse.success();
     }
 
@@ -117,8 +119,7 @@ public class UserController {
                                            @RequestParam(required = false) String password,
                                            HttpServletRequest request) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        requireUserManager(currentUser);
-        userAdminService.requireSameDeptManage(currentUser, id);
+        requireSuperAdmin(currentUser);
         String newPassword = body != null && body.password() != null ? body.password() : password;
         String confirmPassword = body == null ? null : body.confirmPassword();
         PasswordPolicy.validate(newPassword, confirmPassword);
@@ -147,17 +148,19 @@ public class UserController {
         return ApiResponse.success();
     }
 
-    @PostMapping("/{id}/promote-admin")
-    public ApiResponse<Void> promoteAdmin(@PathVariable Long id) {
+    @PostMapping("/{id}/promote-super-admin")
+    public ApiResponse<Void> promoteSuperAdmin(@PathVariable Long id, HttpServletRequest request) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        userAdminService.promoteAdmin(id, currentUser.superAdmin());
+        userAdminService.promoteSuperAdmin(id, currentUser);
+        logService.operation(currentUser.userId(), "设置超级管理员", "USER", id, "SUCCESS", null, request);
         return ApiResponse.success();
     }
 
-    @PostMapping("/{id}/demote-admin")
-    public ApiResponse<Void> demoteAdmin(@PathVariable Long id) {
+    @PostMapping("/{id}/demote-super-admin")
+    public ApiResponse<Void> demoteSuperAdmin(@PathVariable Long id, HttpServletRequest request) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        userAdminService.demoteAdmin(id, currentUser.superAdmin());
+        userAdminService.demoteSuperAdmin(id, currentUser);
+        logService.operation(currentUser.userId(), "取消超级管理员", "USER", id, "SUCCESS", null, request);
         return ApiResponse.success();
     }
 
@@ -179,9 +182,7 @@ public class UserController {
     @GetMapping("/{id}/effective-permissions")
     public ApiResponse<Set<String>> effectivePermissions(@PathVariable Long id) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        if (!currentUser.superAdmin() && !currentUser.userId().equals(id)) {
-            throw new cn.datong.standard.common.BusinessException(403, "只能查看自己的有效权限");
-        }
+        requireSuperAdmin(currentUser);
         SysUser user = userMapper.selectById(id);
         if (user == null) {
             throw new cn.datong.standard.common.BusinessException("用户不存在");
@@ -189,14 +190,11 @@ public class UserController {
         return ApiResponse.success(permissionService.getEffectivePermissions(id, Boolean.TRUE.equals(user.getIsSuperAdmin())));
     }
 
-    private void setStatus(Long id, String status) {
+    private void setStatus(Long id, String status, HttpServletRequest request) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        requireUserManager(currentUser);
-        userAdminService.requireSameDeptManage(currentUser, id);
-        SysUser user = userMapper.selectById(id);
-        user.setStatus(status);
-        user.setUpdatedAt(LocalDateTime.now());
-        userMapper.updateById(user);
+        userAdminService.setStatus(id, status, currentUser);
+        logService.operation(currentUser.userId(), "ENABLED".equals(status) ? "启用用户" : "禁用用户",
+                "USER", id, "SUCCESS", null, request);
     }
 
     private void requireSuperAdmin(CurrentUser currentUser) {
@@ -205,10 +203,4 @@ public class UserController {
         }
     }
 
-    private void requireUserManager(CurrentUser currentUser) {
-        if (currentUser.superAdmin()) {
-            return;
-        }
-        userAdminService.requireAdminUser(currentUser.userId());
-    }
 }

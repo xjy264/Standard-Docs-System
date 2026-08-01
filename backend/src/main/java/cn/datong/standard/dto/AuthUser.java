@@ -9,9 +9,11 @@ public record AuthUser(
         String phone,
         Long deptId,
         Boolean isSuperAdmin,
+        IdentityType identityType,
         boolean admin
 ) {
-    public static AuthUser of(SysUser user, boolean admin) {
+    public static AuthUser of(SysUser user, IdentityType identityType) {
+        boolean superAdmin = Boolean.TRUE.equals(user.getIsSuperAdmin());
         return new AuthUser(
                 user.getId(),
                 user.getUsername(),
@@ -19,7 +21,8 @@ public record AuthUser(
                 user.getPhone(),
                 user.getDeptId(),
                 user.getIsSuperAdmin(),
-                admin
+                identityType,
+                superAdmin
         );
     }
 }

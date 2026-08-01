@@ -3,6 +3,7 @@ package cn.datong.standard.security;
 import cn.datong.standard.dto.CurrentUser;
 import cn.datong.standard.entity.SysUser;
 import cn.datong.standard.mapper.SysUserMapper;
+import cn.datong.standard.service.OrgAssignmentService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -22,6 +23,7 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final SysUserMapper userMapper;
+    private final OrgAssignmentService orgAssignmentService;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -31,7 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 Long userId = jwtTokenProvider.parseUserId(token);
                 SysUser user = userMapper.selectById(userId);
-                if (isActive(user)) {
+                if (isActive(user) && orgAssignmentService.canAssignUsers(user.getDeptId())) {
                     CurrentUser currentUser = new CurrentUser(user.getId(), user.getDeptId(), Boolean.TRUE.equals(user.getIsSuperAdmin()));
                     UsernamePasswordAuthenticationToken authentication =
                             new UsernamePasswordAuthenticationToken(currentUser, null, List.of());

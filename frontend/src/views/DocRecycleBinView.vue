@@ -19,7 +19,6 @@
           <template #default="{ row }">{{ row.originalParentName || '未记录' }}</template>
         </el-table-column>
         <el-table-column prop="attachmentCount" label="正文附件" width="110" />
-        <el-table-column prop="submissionCount" label="车间提交" width="110" />
         <el-table-column prop="deletedByName" label="删除人" width="120">
           <template #default="{ row }">{{ row.deletedByName || '未记录' }}</template>
         </el-table-column>
@@ -70,7 +69,6 @@ interface RecycleItem {
   deletedAt?: string
   deletedByName?: string
   originalParentName?: string
-  submissionCount?: number
   attachmentCount?: number
 }
 

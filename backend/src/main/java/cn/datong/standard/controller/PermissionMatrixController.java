@@ -37,8 +37,7 @@ public class PermissionMatrixController {
 
     @GetMapping
     public ApiResponse<Map<String, Object>> matrix(@RequestParam Long deptId) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        SecurityUtils.requireSuperAdmin();
         List<SysUser> users = userMapper.selectList(new LambdaQueryWrapper<SysUser>().eq(SysUser::getDeptId, deptId));
         List<SysPermission> permissions = permissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
                 .eq(SysPermission::getStatus, "ENABLED")
@@ -53,7 +52,9 @@ public class PermissionMatrixController {
     @PostMapping("/users/{userId}")
     public ApiResponse<Void> saveUserMatrix(@PathVariable Long userId, @RequestBody List<SysUserPermission> permissions) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        if (!currentUser.superAdmin()) {
+            SecurityUtils.requireSuperAdmin();
+        }
         userPermissionMapper.delete(new LambdaQueryWrapper<SysUserPermission>().eq(SysUserPermission::getUserId, userId));
         for (SysUserPermission permission : permissions) {
             permission.setUserId(userId);
@@ -68,7 +69,9 @@ public class PermissionMatrixController {
     @PostMapping("/copy")
     public ApiResponse<Void> copy(@RequestParam Long sourceUserId, @RequestParam Long targetUserId) {
         CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "role:manage");
+        if (!currentUser.superAdmin()) {
+            SecurityUtils.requireSuperAdmin();
+        }
         List<SysUserPermission> source = userPermissionMapper.selectList(new LambdaQueryWrapper<SysUserPermission>()
                 .eq(SysUserPermission::getUserId, sourceUserId));
         userPermissionMapper.delete(new LambdaQueryWrapper<SysUserPermission>().eq(SysUserPermission::getUserId, targetUserId));

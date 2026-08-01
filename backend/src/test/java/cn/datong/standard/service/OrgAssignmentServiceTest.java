@@ -61,7 +61,7 @@ class OrgAssignmentServiceTest {
     }
 
     @Test
-    void detailReturnsDirectUsersAndDirectAdministrators() {
+    void detailDoesNotTreatHistoricalRoleAsAdministrator() {
         SysDeptMapper deptMapper = mock(SysDeptMapper.class);
         SysUserMapper userMapper = mock(SysUserMapper.class);
         SysUserRoleMapper userRoleMapper = mock(SysUserRoleMapper.class);
@@ -82,7 +82,7 @@ class OrgAssignmentServiceTest {
 
         assertThat(detail.assignable()).isTrue();
         assertThat(detail.users()).extracting("realName").containsExactly("何悦", "张明");
-        assertThat(detail.admins()).extracting("realName").containsExactly("何悦");
+        assertThat(detail.admins()).isEmpty();
     }
 
     @Test
@@ -106,6 +106,8 @@ class OrgAssignmentServiceTest {
         dept.setId(id);
         dept.setParentId(parentId);
         dept.setDeptName(name);
+        dept.setStatus("ENABLED");
+        dept.setDeptType(name.contains("车间") ? "WORKSHOP" : name.equals("机关") ? "AGENCY" : "SECTION");
         return dept;
     }
 

@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +34,59 @@ public class UserAdminService {
     private final SysRoleMapper roleMapper;
     private final SysDeptMapper deptMapper;
     private final OrgAssignmentService orgAssignmentService;
+
+    public void promoteSuperAdmin(Long userId, CurrentUser currentUser) {
+        requireSuperAdmin(currentUser.superAdmin(), "只有超级管理员可以设置超级管理员");
+        SysUser user = requireUser(userId);
+        orgAssignmentService.requireAssignableDept(user.getDeptId());
+        if (Boolean.TRUE.equals(user.getIsSuperAdmin())) {
+            return;
+        }
+        user.setIsSuperAdmin(true);
+        user.setUpdatedAt(LocalDateTime.now());
+        userMapper.updateById(user);
+    }
+
+    public void demoteSuperAdmin(Long userId, CurrentUser currentUser) {
+        requireSuperAdmin(currentUser.superAdmin(), "只有超级管理员可以取消超级管理员");
+        if (currentUser.userId().equals(userId)) {
+            throw new BusinessException("不能取消自己的超级管理员身份");
+        }
+        SysUser user = requireUser(userId);
+        if (!Boolean.TRUE.equals(user.getIsSuperAdmin())) {
+            return;
+        }
+        if ("ENABLED".equals(user.getStatus()) && enabledSuperAdminCount() <= 1) {
+            throw new BusinessException("系统至少需要一名启用的超级管理员");
+        }
+        user.setIsSuperAdmin(false);
+        user.setUpdatedAt(LocalDateTime.now());
+        userMapper.updateById(user);
+    }
+
+    public void setStatus(Long userId, String status, CurrentUser currentUser) {
+        requireSuperAdmin(currentUser.superAdmin(), "只有超级管理员可以管理用户");
+        SysUser user = requireUser(userId);
+        if ("ENABLED".equals(status)) {
+            orgAssignmentService.requireAssignableDept(user.getDeptId());
+        }
+        if ("DISABLED".equals(status)
+                && Boolean.TRUE.equals(user.getIsSuperAdmin())
+                && "ENABLED".equals(user.getStatus())
+                && enabledSuperAdminCount() <= 1) {
+            throw new BusinessException("系统至少需要一名启用的超级管理员");
+        }
+        user.setStatus(status);
+        user.setUpdatedAt(LocalDateTime.now());
+        userMapper.updateById(user);
+    }
+
+    private long enabledSuperAdminCount() {
+        return userMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getIsSuperAdmin, true)
+                .eq(SysUser::getStatus, "ENABLED")
+                .eq(SysUser::getDeleted, 0));
+    }
 
     public void promoteAdmin(Long userId, boolean currentUserSuperAdmin) {
         requireSuperAdmin(currentUserSuperAdmin, "只有超级管理员可以设置管理员");
@@ -107,13 +161,14 @@ public class UserAdminService {
                 .like(hasText(phone), SysUser::getPhone, phone));
         Set<Long> adminUserIds = orgAssignmentService.adminUserIds();
         Map<Long, String> deptNames = orgAssignmentService.deptNames();
+        Map<Long, String> deptTypes = orgAssignmentService.deptTypes();
         return users.stream()
                 .filter(user -> filterDeptId == null || filterDeptId.equals(user.getDeptId()))
                 .filter(user -> Objects.equals(user.getDeleted(), 0))
                 .filter(user -> "APPROVED".equals(user.getApprovalStatus()))
                 .filter(user -> !hasText(nameFilter) || contains(user.getRealName(), nameFilter))
                 .filter(user -> !hasText(phone) || contains(user.getPhone(), phone))
-                .map(user -> toUserView(user, adminUserIds.contains(user.getId()), deptNames.get(user.getDeptId())))
+                .map(user -> toUserView(user, deptNames.get(user.getDeptId()), deptTypes.get(user.getDeptId())))
                 .toList();
     }
 
@@ -122,8 +177,8 @@ public class UserAdminService {
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
-        return toUserView(user, orgAssignmentService.adminUserIds().contains(userId),
-                orgAssignmentService.deptNames().get(user.getDeptId()));
+        return toUserView(user, orgAssignmentService.deptNames().get(user.getDeptId()),
+                orgAssignmentService.deptTypes().get(user.getDeptId()));
     }
 
     public UserView userView(Long userId, CurrentUser currentUser) {
@@ -134,8 +189,8 @@ public class UserAdminService {
                 throw new BusinessException(403, "只能管理本科室或本车间的用户");
             }
         }
-        return toUserView(user, orgAssignmentService.adminUserIds().contains(userId),
-                orgAssignmentService.deptNames().get(user.getDeptId()));
+        return toUserView(user, orgAssignmentService.deptNames().get(user.getDeptId()),
+                orgAssignmentService.deptTypes().get(user.getDeptId()));
     }
 
     public boolean isAdmin(Long userId) {
@@ -170,14 +225,11 @@ public class UserAdminService {
         }
     }
 
-    private UserView toUserView(SysUser user, boolean admin, String deptName) {
+    private UserView toUserView(SysUser user, String deptName, String deptType) {
         if (Boolean.TRUE.equals(user.getIsSuperAdmin())) {
             return UserView.of(user, "超级管理员", true, deptName);
         }
-        if (admin) {
-            return UserView.of(user, "管理员", true, deptName);
-        }
-        return UserView.of(user, "普通用户", false, deptName);
+        return UserView.of(user, "WORKSHOP".equalsIgnoreCase(deptType) ? "车间用户" : "科室用户", false, deptName);
     }
 
     private SysUser requireUser(Long userId) {

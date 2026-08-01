@@ -23,8 +23,7 @@ public class StorageController {
 
     @GetMapping("/stats")
     public ApiResponse<Map<String, Object>> stats() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "storage:view");
+        SecurityUtils.requireSuperAdmin();
         var attachments = attachmentMapper.selectList(new LambdaQueryWrapper<SysDocAttachment>()
                 .eq(SysDocAttachment::getDeleted, 0));
         long totalSize = attachments.stream().map(SysDocAttachment::getFileSize).filter(size -> size != null).mapToLong(Long::longValue).sum();

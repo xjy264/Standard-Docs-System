@@ -2,8 +2,8 @@ package cn.datong.standard.service;
 
 import cn.datong.standard.common.BusinessException;
 import cn.datong.standard.dto.UserView;
+import cn.datong.standard.dto.IdentityType;
 import cn.datong.standard.entity.SysDept;
-import cn.datong.standard.entity.SysRole;
 import cn.datong.standard.entity.SysUser;
 import cn.datong.standard.entity.SysUserRole;
 import cn.datong.standard.mapper.SysDeptMapper;
@@ -46,6 +46,19 @@ public class OrgAssignmentService {
         }
     }
 
+    public IdentityType identityType(SysUser user) {
+        if (Boolean.TRUE.equals(user.getIsSuperAdmin())) {
+            return IdentityType.SUPER_ADMIN;
+        }
+        SysDept dept = user.getDeptId() == null ? null : deptMapper.selectById(user.getDeptId());
+        if (!isEnabledAssignableDept(dept)) {
+            throw new BusinessException(403, "该账号未分配有效科室或车间");
+        }
+        return "WORKSHOP".equalsIgnoreCase(dept.getDeptType())
+                ? IdentityType.WORKSHOP_USER
+                : IdentityType.SECTION_USER;
+    }
+
     public List<SysDept> assignableDepts() {
         List<SysDept> depts = depts();
         return depts.stream()
@@ -85,15 +98,15 @@ public class OrgAssignmentService {
     }
 
     public Set<Long> adminUserIds() {
-        SysRole adminRole = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
-                .eq(SysRole::getRoleCode, UserAdminService.ADMIN_ROLE_CODE));
-        if (adminRole == null) {
-            return Set.of();
-        }
-        return userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
-                        .eq(SysUserRole::getRoleId, adminRole.getId()))
+        return userMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getIsSuperAdmin, true)
+                        .eq(SysUser::getStatus, "ENABLED")
+                        .eq(SysUser::getDeleted, 0))
                 .stream()
-                .map(SysUserRole::getUserId)
+                .filter(user -> Boolean.TRUE.equals(user.getIsSuperAdmin()))
+                .filter(user -> "ENABLED".equals(user.getStatus()))
+                .filter(user -> !Integer.valueOf(1).equals(user.getDeleted()))
+                .map(SysUser::getId)
                 .collect(Collectors.toCollection(HashSet::new));
     }
 
@@ -101,14 +114,22 @@ public class OrgAssignmentService {
         return deptNames(depts());
     }
 
+    public Map<Long, String> deptTypes() {
+        return depts().stream()
+                .filter(dept -> dept.getId() != null)
+                .collect(Collectors.toMap(SysDept::getId, SysDept::getDeptType, (left, right) -> left));
+    }
+
     private boolean canAssignUsers(SysDept dept, List<SysDept> depts) {
-        if (dept == null || dept.getId() == null) {
+        return isEnabledAssignableDept(dept);
+    }
+
+    private boolean isEnabledAssignableDept(SysDept dept) {
+        if (dept == null || dept.getId() == null || !"ENABLED".equalsIgnoreCase(dept.getStatus())) {
             return false;
         }
-        boolean topLevel = dept.getParentId() == null || dept.getParentId() == 0;
-        boolean hasChild = depts.stream()
-                .anyMatch(item -> dept.getId().equals(item.getParentId()));
-        return !topLevel || !hasChild;
+        return "SECTION".equalsIgnoreCase(dept.getDeptType())
+                || "WORKSHOP".equalsIgnoreCase(dept.getDeptType());
     }
 
     private boolean isAgency(SysDept dept) {
@@ -132,9 +153,8 @@ public class OrgAssignmentService {
         if (Boolean.TRUE.equals(user.getIsSuperAdmin())) {
             return UserView.of(user, "超级管理员", true, deptName);
         }
-        if (admin) {
-            return UserView.of(user, "管理员", true, deptName);
-        }
-        return UserView.of(user, "普通用户", false, deptName);
+        SysDept dept = user.getDeptId() == null ? null : deptMapper.selectById(user.getDeptId());
+        String identity = dept != null && "WORKSHOP".equalsIgnoreCase(dept.getDeptType()) ? "车间用户" : "科室用户";
+        return UserView.of(user, identity, false, deptName);
     }
 }

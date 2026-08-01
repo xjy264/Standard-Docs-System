@@ -5,6 +5,7 @@ import cn.datong.standard.security.JwtTokenProvider;
 import cn.datong.standard.security.CsrfProtectionFilter;
 import cn.datong.standard.security.TraceIdFilter;
 import cn.datong.standard.mapper.SysUserMapper;
+import cn.datong.standard.service.OrgAssignmentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +100,11 @@ class SecurityConfigTest {
         @Bean
         SysUserMapper sysUserMapper() {
             return mock(SysUserMapper.class);
+        }
+
+        @Bean
+        OrgAssignmentService orgAssignmentService() {
+            return mock(OrgAssignmentService.class);
         }
     }
 }

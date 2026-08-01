@@ -3,7 +3,7 @@
     <div class="page-title">
       <h2>用户管理</h2>
       <div>
-        <el-button v-if="auth.hasPermission('user:approve')" type="primary" @click="openApprovals">注册审核</el-button>
+        <el-button type="primary" @click="openApprovals">注册审核</el-button>
       </div>
     </div>
     <div class="query-bar">
@@ -14,7 +14,7 @@
         <el-form-item label="手机号">
           <el-input v-model="query.phone" clearable placeholder="输入手机号" style="width:180px" />
         </el-form-item>
-        <el-form-item v-if="auth.user?.isSuperAdmin" label="所属组织">
+        <el-form-item label="所属组织">
           <el-tree-select
             v-model="query.deptId"
             :data="deptTree"
@@ -48,20 +48,20 @@
             <el-button link type="primary" @click="edit(row)">编辑</el-button>
             <el-button link type="warning" @click="reset(row)">重置密码</el-button>
             <el-button
-              v-if="auth.user?.isSuperAdmin && !row.isSuperAdmin && !row.admin"
+              v-if="!row.isSuperAdmin"
               link
               type="success"
               @click="promote(row)"
             >
-              设为管理员
+              设为超级管理员
             </el-button>
             <el-button
-              v-if="auth.user?.isSuperAdmin && !row.isSuperAdmin && row.admin"
+              v-if="row.isSuperAdmin && row.id !== auth.user?.id"
               link
               type="info"
               @click="demote(row)"
             >
-              取消管理员
+              取消超级管理员
             </el-button>
             <el-button link type="danger" @click="toggle(row)">{{ row.status === 'ENABLED' ? '禁用' : '启用' }}</el-button>
           </template>
@@ -72,7 +72,7 @@
       <el-form label-position="top">
         <el-form-item label="姓名"><el-input v-model="form.realName" /></el-form-item>
         <el-form-item label="手机号"><el-input v-model="form.phone" /></el-form-item>
-        <el-form-item v-if="auth.user?.isSuperAdmin" label="所属组织">
+        <el-form-item label="所属组织">
           <el-tree-select
             v-model="form.deptId"
             :data="deptTree"
@@ -193,22 +193,22 @@ function closeResetPassword() {
 }
 
 async function promote(row: any) {
-  await ElMessageBox.confirm(`确认将 ${row.realName || row.phone} 设为管理员？`, '设为管理员')
-  await apiPost(`/users/${row.id}/promote-admin`)
-  ElMessage.success('已设为管理员')
+  await ElMessageBox.confirm(`确认将 ${row.realName || row.phone} 设为超级管理员？`, '设为超级管理员')
+  await apiPost(`/users/${row.id}/promote-super-admin`)
+  ElMessage.success('已设为超级管理员')
   load()
 }
 
 async function demote(row: any) {
-  await ElMessageBox.confirm(`确认取消 ${row.realName || row.phone} 的管理员身份？`, '取消管理员')
-  await apiPost(`/users/${row.id}/demote-admin`)
-  ElMessage.success('已取消管理员')
+  await ElMessageBox.confirm(`确认取消 ${row.realName || row.phone} 的超级管理员身份？`, '取消超级管理员')
+  await apiPost(`/users/${row.id}/demote-super-admin`)
+  ElMessage.success('已取消超级管理员')
   load()
 }
 
 function identityTagType(identity: string) {
   if (identity === '超级管理员') return 'danger'
-  if (identity === '管理员') return 'warning'
+  if (identity === '科室用户') return 'warning'
   return 'info'
 }
 

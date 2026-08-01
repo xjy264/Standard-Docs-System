@@ -15,8 +15,8 @@
       <aside v-if="!isDashboard" class="sidebar">
         <el-menu router :default-active="$route.path" :default-openeds="defaultOpeneds">
           <template v-if="isConsole">
-            <el-menu-item v-if="auth.user?.isSuperAdmin" index="/console/depts">组织管理</el-menu-item>
             <el-menu-item index="/console/users">用户管理</el-menu-item>
+            <el-menu-item index="/console/approvals">注册审批</el-menu-item>
           </template>
           <template v-else>
             <el-menu-item v-for="dept in navigation" :key="dept.id" :index="`/${moduleBase}/${dept.id}`">{{ dept.deptName }}</el-menu-item>
@@ -55,7 +55,7 @@ const isConsole = computed(() => route.path.startsWith('/console'))
 const isDashboard = computed(() => route.path === '/dashboard')
 const isModuleRoute = computed(() => route.path.startsWith('/internal') || route.path.startsWith('/rules'))
 const moduleBase = computed(() => route.path.startsWith('/rules') ? 'rules' : 'internal')
-const canAccessConsole = computed(() => Boolean(auth.user?.isSuperAdmin || auth.user?.admin))
+const canAccessConsole = computed(() => auth.user?.identityType === 'SUPER_ADMIN')
 const defaultOpeneds: string[] = []
 
 async function logout() {

@@ -2,6 +2,7 @@ package cn.datong.standard.service;
 
 import cn.datong.standard.common.BusinessException;
 import cn.datong.standard.dto.AuthTokenResponse;
+import cn.datong.standard.dto.IdentityType;
 import cn.datong.standard.dto.LoginRequest;
 import cn.datong.standard.dto.RegisterRequest;
 import cn.datong.standard.entity.SysRegisterApproval;
@@ -25,6 +26,65 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AuthServiceTest {
+
+    @Test
+    void sectionUserLoginReturnsSectionIdentityAndEmptyCompatibilityPermissions() {
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+        PermissionService permissionService = mock(PermissionService.class);
+        OrgAssignmentService orgAssignmentService = mock(OrgAssignmentService.class);
+        SysUser user = approvedUser(10L, 25L, false);
+        when(userMapper.selectOne(any())).thenReturn(user);
+        when(passwordEncoder.matches("Password123!", "encoded-password")).thenReturn(true);
+        when(orgAssignmentService.identityType(user)).thenReturn(IdentityType.SECTION_USER);
+        AuthService service = new AuthService(
+                userMapper,
+                mock(SysRegisterApprovalMapper.class),
+                passwordEncoder,
+                mock(CaptchaService.class),
+                mock(JwtTokenProvider.class),
+                permissionService,
+                mock(OperationLogService.class),
+                orgAssignmentService
+        );
+
+        AuthTokenResponse response = service.login(new LoginRequest(
+                "13800000000", "Password123!", "captcha-id", CaptchaService.SLIDER_PASSED_CODE
+        ), null);
+
+        assertThat(response.user().identityType()).isEqualTo(IdentityType.SECTION_USER);
+        assertThat(response.user().admin()).isFalse();
+        assertThat(response.permissions()).isEmpty();
+        verify(permissionService, never()).getEffectivePermissions(any(), any(Boolean.class));
+    }
+
+    @Test
+    void approvedUserWithInvalidOrganizationCannotLogin() {
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+        OrgAssignmentService orgAssignmentService = mock(OrgAssignmentService.class);
+        SysUser user = approvedUser(10L, 24L, false);
+        when(userMapper.selectOne(any())).thenReturn(user);
+        when(passwordEncoder.matches("Password123!", "encoded-password")).thenReturn(true);
+        org.mockito.Mockito.doThrow(new BusinessException("该账号未分配有效科室或车间"))
+                .when(orgAssignmentService).requireAssignableDept(24L);
+        AuthService service = new AuthService(
+                userMapper,
+                mock(SysRegisterApprovalMapper.class),
+                passwordEncoder,
+                mock(CaptchaService.class),
+                mock(JwtTokenProvider.class),
+                mock(PermissionService.class),
+                mock(OperationLogService.class),
+                orgAssignmentService
+        );
+
+        assertThatThrownBy(() -> service.login(new LoginRequest(
+                "13800000000", "Password123!", "captcha-id", CaptchaService.SLIDER_PASSED_CODE
+        ), null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("该账号未分配有效科室或车间");
+    }
 
     @Test
     void registerRejectsUnassignableDept() {
@@ -508,5 +568,18 @@ class AuthServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("手机号或密码错误");
         verify(logService).login("00000000000", null, "FAIL", "手机号或密码错误", null);
+    }
+
+    private SysUser approvedUser(Long id, Long deptId, boolean superAdmin) {
+        SysUser user = new SysUser();
+        user.setId(id);
+        user.setDeptId(deptId);
+        user.setPhone("13800000000");
+        user.setPassword("encoded-password");
+        user.setStatus("ENABLED");
+        user.setApprovalStatus("APPROVED");
+        user.setIsSuperAdmin(superAdmin);
+        user.setDeleted(0);
+        return user;
     }
 }

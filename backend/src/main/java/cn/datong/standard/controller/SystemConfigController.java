@@ -26,15 +26,13 @@ public class SystemConfigController {
 
     @GetMapping
     public ApiResponse<List<SysSystemConfig>> list() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "system:manage");
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(configMapper.selectList(new LambdaQueryWrapper<>()));
     }
 
     @PostMapping
     public ApiResponse<Void> save(@RequestBody List<SysSystemConfig> configs) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "system:manage");
+        SecurityUtils.requireSuperAdmin();
         for (SysSystemConfig config : configs) {
             config.setUpdatedAt(LocalDateTime.now());
             if (config.getId() == null) {

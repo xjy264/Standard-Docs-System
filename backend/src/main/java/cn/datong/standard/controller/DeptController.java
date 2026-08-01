@@ -66,18 +66,19 @@ public class DeptController {
 
     @GetMapping("/admin-coverage")
     public ApiResponse<List<DeptAdminCoverage>> adminCoverage() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
+        CurrentUser currentUser = SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(userAdminService.adminCoverage(currentUser.superAdmin()));
     }
 
     @GetMapping("/overview")
     public ApiResponse<List<DeptOverview>> overview() {
-        CurrentUser currentUser = SecurityUtils.currentUser();
+        CurrentUser currentUser = SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(deptOverviewService.overview(currentUser.superAdmin()));
     }
 
     @GetMapping("/{id}/detail")
     public ApiResponse<DeptDetail> detail(@PathVariable Long id) {
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(orgAssignmentService.detail(id));
     }
 
@@ -116,8 +117,7 @@ public class DeptController {
 
     @GetMapping("/{id}/users")
     public ApiResponse<List<SysUser>> users(@PathVariable Long id) {
-        CurrentUser currentUser = SecurityUtils.currentUser();
-        permissionService.require(currentUser.userId(), currentUser.superAdmin(), "user:view");
+        SecurityUtils.requireSuperAdmin();
         return ApiResponse.success(userMapper.selectList(new LambdaQueryWrapper<SysUser>().eq(SysUser::getDeptId, id)));
     }
 

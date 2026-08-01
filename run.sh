@@ -118,6 +118,7 @@ migration_files=(
   "16-doc-modules.sql"
   "17-seed-missing-sections.sql"
   "18-fixed-doc-navigation-and-folder-progress.sql"
+  "19-three-tier-permissions.sql"
 )
 
 env_value() {
