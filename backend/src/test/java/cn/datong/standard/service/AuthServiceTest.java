@@ -13,6 +13,7 @@ import cn.datong.standard.security.JwtTokenProvider;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Set;
 
@@ -90,7 +91,7 @@ class AuthServiceTest {
     void registerRejectsUnassignableDept() {
         OrgAssignmentService orgAssignmentService = mock(OrgAssignmentService.class);
         org.mockito.Mockito.doThrow(new BusinessException("该组织不能直接配置用户，请选择具体科室或车间"))
-                .when(orgAssignmentService).requireAssignableDept(24L);
+                .when(orgAssignmentService).requireAssignableDeptForWrite(24L);
         AuthService service = new AuthService(
                 mock(SysUserMapper.class),
                 mock(SysRegisterApprovalMapper.class),
@@ -299,7 +300,7 @@ class AuthServiceTest {
         ArgumentCaptor<SysUser> userCaptor = ArgumentCaptor.forClass(SysUser.class);
         ArgumentCaptor<SysRegisterApproval> approvalCaptor = ArgumentCaptor.forClass(SysRegisterApproval.class);
         verify(captchaService).verify("captcha-id", CaptchaService.SLIDER_PASSED_CODE);
-        verify(orgAssignmentService).requireAssignableDept(25L);
+        verify(orgAssignmentService).requireAssignableDeptForWrite(25L);
         verify(userMapper).insert(userCaptor.capture());
         verify(approvalMapper).insert(approvalCaptor.capture());
         SysUser user = userCaptor.getValue();
@@ -314,6 +315,13 @@ class AuthServiceTest {
         assertThat(approval.getUserId()).isEqualTo(100L);
         assertThat(approval.getApprovalStatus()).isEqualTo("PENDING");
         assertThat(approval.getCreatedAt()).isNotNull();
+    }
+
+    @Test
+    void registerKeepsOrganizationLockUntilUserAndApprovalAreStored() throws Exception {
+        assertThat(AuthService.class
+                .getMethod("register", RegisterRequest.class)
+                .getAnnotation(Transactional.class)).isNotNull();
     }
 
     @Test

@@ -60,7 +60,8 @@ class AdminControllerAccessTest {
         DeptController controller = new DeptController(
                 mock(SysDeptMapper.class), mock(SysUserMapper.class), mock(PermissionService.class),
                 mock(UserAdminService.class), mock(OrgAssignmentService.class),
-                mock(DeptOverviewService.class), mock(DeptNavigationService.class));
+                mock(DeptOverviewService.class), mock(DeptNavigationService.class),
+                mock(OperationLogService.class));
 
         assertForbidden(controller::overview);
         assertForbidden(() -> controller.detail(25L));

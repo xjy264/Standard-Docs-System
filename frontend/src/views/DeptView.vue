@@ -27,9 +27,10 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100">
+        <el-table-column label="操作" width="210">
           <template #default="{ row }">
             <el-button link type="primary" @click="edit(row)">编辑</el-button>
+            <el-button link type="danger" @click="remove(row)">删除科室</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -55,9 +56,10 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100">
+        <el-table-column label="操作" width="210">
           <template #default="{ row }">
             <el-button link type="primary" @click="edit(row)">编辑</el-button>
+            <el-button link type="danger" @click="remove(row)">删除车间</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -90,9 +92,9 @@
 </template>
 
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { apiGet, apiPost, apiPut } from '../api/http'
+import { apiDelete, apiGet, apiPost, apiPut } from '../api/http'
 
 type DeptType = 'SECTION' | 'WORKSHOP'
 
@@ -158,6 +160,22 @@ async function save() {
   else await apiPost('/depts', body)
   ElMessage.success('保存成功')
   dialogOpen.value = false
+  await load()
+}
+
+async function remove(row: DeptOverview) {
+  const orgType = row.deptType === 'SECTION' ? '科室' : '车间'
+  try {
+    await ElMessageBox.confirm(
+      `确定删除${orgType}“${row.deptName}”吗？只有未关联用户和资料的空组织可以删除。`,
+      `删除${orgType}`,
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  await apiDelete(`/depts/${row.id}`)
+  ElMessage.success(`${orgType}已删除`)
   await load()
 }
 

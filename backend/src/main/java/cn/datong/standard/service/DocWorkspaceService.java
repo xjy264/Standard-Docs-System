@@ -195,8 +195,10 @@ public class DocWorkspaceService {
         return result;
     }
 
+    @Transactional
     public SysDocNode createFolderNode(Long userId, Long userDeptId, boolean superAdmin, DocNodeRequest request) {
         NodePlacement placement = resolvePlacement(userId, userDeptId, superAdmin, request.sectionDeptId(), request.parentId(), true, request.moduleType());
+        orgAssignmentService.lockDeptReference(placement.sectionDeptId());
         String moduleType = placement.moduleType();
         SysDocNode node = new SysDocNode();
         node.setSectionDeptId(placement.sectionDeptId());
@@ -460,8 +462,10 @@ public class DocWorkspaceService {
         }
     }
 
+    @Transactional
     public SysDocCategory createCategory(Long userId, Long userDeptId, boolean superAdmin, SysDocCategory request) {
         requireManageSection(userDeptId, superAdmin, request.getSectionDeptId());
+        orgAssignmentService.lockDeptReference(request.getSectionDeptId());
         SysDocCategory category = new SysDocCategory();
         category.setSectionDeptId(request.getSectionDeptId());
         category.setCategoryName(requiredText(request.getCategoryName(), "请输入二级菜单名称"));
@@ -588,6 +592,9 @@ public class DocWorkspaceService {
         SysDocItem item = requireItem(itemId);
         SysDocCategory category = item.getCategoryId() == null ? null : requireCategory(item.getCategoryId());
         Long sectionDeptId = itemSectionDeptId(item, category);
+        if (userDeptId != null) {
+            orgAssignmentService.lockDeptReference(userDeptId);
+        }
         SysDept submitterDept = submitterDept(userDeptId);
         List<MultipartFile> uploadFiles = files == null ? List.of() : files.stream()
                 .filter(file -> file != null && !file.isEmpty())
@@ -794,7 +801,9 @@ public class DocWorkspaceService {
         requireRepairTemplateManage(userId, userDeptId, superAdmin);
         SysRepairProjectTemplate template = request.getId() == null ? new SysRepairProjectTemplate() : requireRepairTemplate(request.getId());
         template.setTemplateName(requiredText(request.getTemplateName(), "请输入模板名称"));
-        template.setSectionDeptId(request.getSectionDeptId() == null ? userDeptId : request.getSectionDeptId());
+        Long sectionDeptId = request.getSectionDeptId() == null ? userDeptId : request.getSectionDeptId();
+        orgAssignmentService.lockDeptReference(sectionDeptId);
+        template.setSectionDeptId(sectionDeptId);
         template.setSortOrder(request.getSortOrder() == null ? 0 : request.getSortOrder());
         template.setUpdatedAt(LocalDateTime.now());
         if (template.getId() == null) {
@@ -1413,6 +1422,7 @@ public class DocWorkspaceService {
                 .eq(SysDocItemWorkshopScope::getItemId, itemId));
         List<Long> normalizedIds = normalizeVisibleWorkshopIds(workshopIds);
         for (Long workshopId : normalizedIds) {
+            requireWorkshopDept(workshopId);
             SysDocItemWorkshopScope scope = new SysDocItemWorkshopScope();
             scope.setItemId(itemId);
             scope.setWorkshopDeptId(workshopId);
@@ -1953,6 +1963,7 @@ public class DocWorkspaceService {
                 || Integer.valueOf(1).equals(workshop.getDeleted())) {
             throw new BusinessException("请选择有效车间");
         }
+        orgAssignmentService.lockDeptReference(workshopDeptId);
     }
 
     private int nextLevel(SysDocNode parent) {
@@ -2032,6 +2043,7 @@ public class DocWorkspaceService {
         nodeWorkshopScopeMapper.delete(new LambdaQueryWrapper<SysDocNodeWorkshopScope>()
                 .eq(SysDocNodeWorkshopScope::getNodeId, nodeId));
         for (Long workshopId : normalizeVisibleWorkshopIds(workshopIds)) {
+            requireWorkshopDept(workshopId);
             SysDocNodeWorkshopScope scope = new SysDocNodeWorkshopScope();
             scope.setNodeId(nodeId);
             scope.setWorkshopDeptId(workshopId);
@@ -2191,6 +2203,7 @@ public class DocWorkspaceService {
         if (!templates.isEmpty()) {
             return templates.getFirst().getId();
         }
+        orgAssignmentService.lockDeptReference(userDeptId);
         SysRepairProjectTemplate template = new SysRepairProjectTemplate();
         template.setTemplateName(DEFAULT_REPAIR_TEMPLATE_LIBRARY_NAME);
         template.setSectionDeptId(userDeptId);

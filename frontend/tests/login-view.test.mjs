@@ -14,6 +14,7 @@ const routerSource = readFileSync(resolve('src/router/index.ts'), 'utf8')
 const orgFilesView = readFileSync(resolve('src/views/OrgFilesView.vue'), 'utf8')
 const dashboardView = readFileSync(resolve('src/views/DashboardView.vue'), 'utf8')
 const deptView = readFileSync(resolve('src/views/DeptView.vue'), 'utf8')
+const registerView = readFileSync(resolve('src/views/RegisterView.vue'), 'utf8')
 const orgHomeRedirectView = readFileSync(resolve('src/views/OrgHomeRedirectView.vue'), 'utf8')
 
 test('login form does not prefill the seeded demo account', () => {
@@ -126,6 +127,25 @@ test('organization console uses fixed section and workshop groups', () => {
   assert.match(deptView, /deptType\s*===\s*'SECTION'/)
   assert.match(deptView, /deptType\s*===\s*'WORKSHOP'/)
   assert.doesNotMatch(deptView, /上级 ID/)
+})
+
+test('organization console exposes guarded delete actions for sections and workshops', () => {
+  assert.match(deptView, /apiDelete/)
+  assert.match(deptView, /ElMessageBox\.confirm/)
+  assert.match(deptView, /删除科室/)
+  assert.match(deptView, /删除车间/)
+  assert.match(deptView, /`\/depts\/\$\{row\.id\}`/)
+})
+
+test('registration uses one grouped cascader for section or workshop selection', () => {
+  assert.match(registerView, /<el-cascader/)
+  assert.match(registerView, /v-model="form\.deptId"/)
+  assert.match(registerView, /label:\s*'科室'/)
+  assert.match(registerView, /label:\s*'车间'/)
+  assert.match(registerView, /deptType\s*===\s*'SECTION'/)
+  assert.match(registerView, /deptType\s*===\s*'WORKSHOP'/)
+  assert.match(registerView, /emitPath:\s*false/)
+  assert.doesNotMatch(registerView, /<el-tree-select/)
 })
 
 test('internal workshop file creation is not gated by folder upload config', () => {

@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Set;
@@ -35,12 +36,13 @@ public class AuthService {
     @Autowired(required = false)
     private LoginAttemptService loginAttemptService;
 
+    @Transactional
     public void register(RegisterRequest request) {
         captchaService.verify(request.captchaKey(), request.captchaCode());
         String realName = UserInputValidator.normalizeRegisterRealName(request.realName());
         String phone = UserInputValidator.normalizeRegisterPhone(request.phone());
         PasswordPolicy.validate(request.password(), request.confirmPassword());
-        orgAssignmentService.requireAssignableDept(request.deptId());
+        orgAssignmentService.requireAssignableDeptForWrite(request.deptId());
         Long count = userMapper.selectCount(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getPhone, phone));
         if (count > 0) {

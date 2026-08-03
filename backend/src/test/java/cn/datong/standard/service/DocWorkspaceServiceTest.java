@@ -498,6 +498,8 @@ class DocWorkspaceServiceTest {
         ArgumentCaptor<SysDocNode> nodeCaptor = ArgumentCaptor.forClass(SysDocNode.class);
         verify(fx.nodeMapper).insert(nodeCaptor.capture());
         assertThat(nodeCaptor.getValue().getWorkshopDeptId()).isEqualTo(5L);
+        verify(fx.orgAssignmentService).lockDeptReference(2L);
+        verify(fx.orgAssignmentService).lockDeptReference(5L);
     }
 
     @Test
@@ -1012,6 +1014,7 @@ class DocWorkspaceServiceTest {
         ArgumentCaptor<SysRepairProjectTemplate> templateCaptor = ArgumentCaptor.forClass(SysRepairProjectTemplate.class);
         verify(fx.repairTemplateMapper).insert(templateCaptor.capture());
         assertThat(templateCaptor.getValue().getTemplateName()).isEqualTo("房建大修模板库");
+        verify(fx.orgAssignmentService).lockDeptReference(26L);
         ArgumentCaptor<SysRepairProjectTemplateItem> itemCaptor = ArgumentCaptor.forClass(SysRepairProjectTemplateItem.class);
         verify(fx.repairTemplateItemMapper).insert(itemCaptor.capture());
         assertThat(itemCaptor.getValue().getTemplateId()).isEqualTo(200L);
@@ -1201,6 +1204,7 @@ class DocWorkspaceServiceTest {
         fx.service.createCategory(10L, 2L, false, request);
 
         verify(fx.categoryMapper).insert(any(SysDocCategory.class));
+        verify(fx.orgAssignmentService).lockDeptReference(2L);
     }
 
     @Test

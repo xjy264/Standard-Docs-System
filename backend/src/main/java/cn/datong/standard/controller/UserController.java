@@ -21,6 +21,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,10 +66,11 @@ public class UserController {
     }
 
     @PostMapping
+    @Transactional
     public ApiResponse<SysUser> create(@RequestBody SysUser user) {
         CurrentUser currentUser = SecurityUtils.currentUser();
         requireSuperAdmin(currentUser);
-        orgAssignmentService.requireAssignableDept(user.getDeptId());
+        orgAssignmentService.requireAssignableDeptForWrite(user.getDeptId());
         user.setUsername(user.getPhone());
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setStatus("ENABLED");
@@ -82,11 +84,12 @@ public class UserController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     public ApiResponse<SysUser> update(@PathVariable Long id, @RequestBody SysUser user) {
         CurrentUser currentUser = SecurityUtils.currentUser();
         requireSuperAdmin(currentUser);
         if (user.getDeptId() != null) {
-            orgAssignmentService.requireAssignableDept(user.getDeptId());
+            orgAssignmentService.requireAssignableDeptForWrite(user.getDeptId());
         }
         user.setId(id);
         if (user.getPhone() != null && !user.getPhone().isBlank()) {
