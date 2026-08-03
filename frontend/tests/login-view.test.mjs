@@ -137,15 +137,16 @@ test('organization console exposes guarded delete actions for sections and works
   assert.match(deptView, /`\/depts\/\$\{row\.id\}`/)
 })
 
-test('registration uses one grouped cascader for section or workshop selection', () => {
-  assert.match(registerView, /<el-cascader/)
+test('registration groups sections under agency and workshops under workshop in one tree select', () => {
+  assert.match(registerView, /<el-tree-select/)
   assert.match(registerView, /v-model="form\.deptId"/)
-  assert.match(registerView, /label:\s*'科室'/)
-  assert.match(registerView, /label:\s*'车间'/)
+  assert.match(registerView, /deptName:\s*'机关'/)
+  assert.match(registerView, /deptName:\s*'车间'/)
   assert.match(registerView, /deptType\s*===\s*'SECTION'/)
   assert.match(registerView, /deptType\s*===\s*'WORKSHOP'/)
-  assert.match(registerView, /emitPath:\s*false/)
-  assert.doesNotMatch(registerView, /<el-tree-select/)
+  assert.doesNotMatch(registerView, /check-strictly/)
+  assert.doesNotMatch(registerView, /disabled:\s*true/)
+  assert.doesNotMatch(registerView, /<el-cascader/)
 })
 
 test('internal workshop file creation is not gated by folder upload config', () => {
