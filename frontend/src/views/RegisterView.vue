@@ -10,11 +10,12 @@
         <el-form-item label="真实姓名"><el-input v-model="form.realName" maxlength="10" autocomplete="name" /></el-form-item>
         <el-form-item label="手机号"><el-input v-model="form.phone" maxlength="11" autocomplete="tel" /></el-form-item>
         <el-form-item label="所属组织">
-          <el-cascader
+          <el-tree-select
             v-model="form.deptId"
-            :options="orgOptions"
-            :props="{ emitPath: false }"
-            placeholder="先选择科室或车间，再选择具体单位"
+            :data="orgTree"
+            node-key="id"
+            :props="{ label: 'deptName', children: 'children', disabled: 'disabled' }"
+            placeholder="请选择机关或车间所属单位"
             clearable
             filterable
             style="width:100%"
@@ -44,36 +45,14 @@ import { useRouter } from 'vue-router'
 import { apiGet, apiPost } from '../api/http'
 import SliderCaptcha from '../components/SliderCaptcha.vue'
 import { passwordValidationMessage } from '../utils/passwordPolicy'
+import { buildRegisterOrgTree, type RegisterDeptOption } from '../utils/registerOrgTree'
 import { normalizeRegisterPhone, normalizeRegisterRealName } from '../utils/userValidation'
 
 const router = useRouter()
 const captchaRef = ref<InstanceType<typeof SliderCaptcha> | null>(null)
-type DeptType = 'SECTION' | 'WORKSHOP'
 
-interface DeptOption {
-  id: number
-  deptName: string
-  deptType: DeptType
-  status: 'ENABLED' | 'DISABLED'
-}
-
-const depts = ref<DeptOption[]>([])
-const orgOptions = computed(() => [
-  {
-    value: 'SECTION',
-    label: '科室',
-    children: depts.value
-      .filter((dept) => dept.deptType === 'SECTION' && dept.status === 'ENABLED')
-      .map((dept) => ({ value: dept.id, label: dept.deptName }))
-  },
-  {
-    value: 'WORKSHOP',
-    label: '车间',
-    children: depts.value
-      .filter((dept) => dept.deptType === 'WORKSHOP' && dept.status === 'ENABLED')
-      .map((dept) => ({ value: dept.id, label: dept.deptName }))
-  }
-].filter((group) => group.children.length > 0))
+const depts = ref<RegisterDeptOption[]>([])
+const orgTree = computed(() => buildRegisterOrgTree(depts.value))
 const form = reactive({
   password: '',
   confirmPassword: '',

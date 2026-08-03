@@ -14,7 +14,7 @@
 
 - `GET /api/auth/captcha`：获取滑块验证码。
 - `POST /api/auth/captcha/check`：校验滑块轨迹，返回登录和注册使用的一次性验证码凭证。
-- `POST /api/auth/register`：注册，请求体包含 `phone`、`realName`、`deptId`、`password`、`confirmPassword`，不再填写用户名；前端以“科室 / 车间 → 具体单位”的单个级联控件选择一个 `deptId`，后端仍校验该组织为启用的可分配科室或车间；`realName` 仅允许 2-10 位中文和中间点，`phone` 必须为中国大陆 11 位手机号；密码需满足 8-20 位且包含大小写字母、数字、常见英文特殊符号。
+- `POST /api/auth/register`：注册，请求体包含 `phone`、`realName`、`deptId`、`password`、`confirmPassword`，不再填写用户名；前端使用单个树形级联控件，以“机关 / 车间”为一级分组，分别展示启用科室和启用车间，一级分组不可选，最终提交一个具体组织的 `deptId`；后端仍校验该组织为启用的可分配科室或车间；`realName` 仅允许 2-10 位中文和中间点，`phone` 必须为中国大陆 11 位手机号；密码需满足 8-20 位且包含大小写字母、数字、常见英文特殊符号。
 - `POST /api/auth/login`：手机号登录，请求体包含 `phone`、`password`；登录成功后通过 `SDS_AUTH` HttpOnly Cookie 建立会话，并返回 `user` 和 `permissions`，不向前端返回 JWT。`user.identityType` 为 `SUPER_ADMIN`、`SECTION_USER` 或 `WORKSHOP_USER`；兼容字段 `admin` 仅超管为 `true`，普通用户 `permissions` 为空。
 - `POST /api/auth/logout`：登出，清理登录 Cookie 和 CSRF Cookie。
 - `GET /api/auth/me`：当前会话信息，身份和兼容字段规则与登录接口一致。

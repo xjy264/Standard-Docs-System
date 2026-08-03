@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { buildRegisterOrgTree } from '../src/utils/registerOrgTree.ts'
 
 const loginView = readFileSync(resolve('src/views/LoginView.vue'), 'utf8')
 const formDeclaration = loginView.match(/const form = reactive\((\{[^)]*\})\)/s)?.[1] ?? ''
@@ -137,15 +138,30 @@ test('organization console exposes guarded delete actions for sections and works
   assert.match(deptView, /`\/depts\/\$\{row\.id\}`/)
 })
 
-test('registration uses one grouped cascader for section or workshop selection', () => {
-  assert.match(registerView, /<el-cascader/)
+test('registration groups sections under agency and workshops under workshop in one tree select', () => {
+  assert.match(registerView, /<el-tree-select/)
   assert.match(registerView, /v-model="form\.deptId"/)
-  assert.match(registerView, /label:\s*'科室'/)
-  assert.match(registerView, /label:\s*'车间'/)
-  assert.match(registerView, /deptType\s*===\s*'SECTION'/)
-  assert.match(registerView, /deptType\s*===\s*'WORKSHOP'/)
-  assert.match(registerView, /emitPath:\s*false/)
-  assert.doesNotMatch(registerView, /<el-tree-select/)
+  assert.match(registerView, /node-key="id"/)
+  assert.match(registerView, /buildRegisterOrgTree\(depts\.value\)/)
+  assert.doesNotMatch(registerView, /check-strictly/)
+  assert.doesNotMatch(registerView, /<el-cascader/)
+})
+
+test('registration tree keeps both groups and exposes only enabled numeric organization ids', () => {
+  const tree = buildRegisterOrgTree([
+    { id: 11, deptName: '启用科室', deptType: 'SECTION', status: 'ENABLED' },
+    { id: 12, deptName: '停用科室', deptType: 'SECTION', status: 'DISABLED' },
+    { id: 21, deptName: '启用车间', deptType: 'WORKSHOP', status: 'ENABLED' },
+    { id: 22, deptName: '停用车间', deptType: 'WORKSHOP', status: 'DISABLED' }
+  ])
+
+  assert.deepEqual(tree.map((group) => group.deptName), ['机关', '车间'])
+  assert.deepEqual(tree.map((group) => group.children.map((dept) => dept.id)), [[11], [21]])
+  assert.ok(tree.flatMap((group) => group.children).every((dept) => typeof dept.id === 'number'))
+
+  const emptyTree = buildRegisterOrgTree([])
+  assert.deepEqual(emptyTree.map((group) => group.deptName), ['机关', '车间'])
+  assert.ok(emptyTree.every((group) => group.children[0].disabled === true))
 })
 
 test('internal workshop file creation is not gated by folder upload config', () => {
