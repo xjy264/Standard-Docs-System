@@ -14,7 +14,7 @@
 
 - `GET /api/auth/captcha`：获取滑块验证码。
 - `POST /api/auth/captcha/check`：校验滑块轨迹，返回登录和注册使用的一次性验证码凭证。
-- `POST /api/auth/register`：注册，请求体包含 `phone`、`realName`、`deptId`、`password`、`confirmPassword`，不再填写用户名；`realName` 仅允许 2-10 位中文和中间点，`phone` 必须为中国大陆 11 位手机号；密码需满足 8-20 位且包含大小写字母、数字、常见英文特殊符号。
+- `POST /api/auth/register`：注册，请求体包含 `phone`、`realName`、`deptId`、`password`、`confirmPassword`，不再填写用户名；前端以“科室 / 车间 → 具体单位”的单个级联控件选择一个 `deptId`，后端仍校验该组织为启用的可分配科室或车间；`realName` 仅允许 2-10 位中文和中间点，`phone` 必须为中国大陆 11 位手机号；密码需满足 8-20 位且包含大小写字母、数字、常见英文特殊符号。
 - `POST /api/auth/login`：手机号登录，请求体包含 `phone`、`password`；登录成功后通过 `SDS_AUTH` HttpOnly Cookie 建立会话，并返回 `user` 和 `permissions`，不向前端返回 JWT。`user.identityType` 为 `SUPER_ADMIN`、`SECTION_USER` 或 `WORKSHOP_USER`；兼容字段 `admin` 仅超管为 `true`，普通用户 `permissions` 为空。
 - `POST /api/auth/logout`：登出，清理登录 Cookie 和 CSRF Cookie。
 - `GET /api/auth/me`：当前会话信息，身份和兼容字段规则与登录接口一致。
@@ -35,7 +35,7 @@
 - `GET /api/sections/navigation?moduleType=INTERNAL|RULES`：返回固定资料侧边栏；不传 `moduleType` 默认为 `INTERNAL`。`INTERNAL` 按固定顺序返回九个科室，`RULES` 先返回技术规章、技术文件、管理办法，再返回同样的九个科室。
 - `POST /api/depts`：超级管理员新建科室或车间，`deptType` 仅接受 `SECTION` 或 `WORKSHOP`。
 - `PUT /api/depts/{id}`：修改非固定组织节点的名称、编码、排序和状态，已有 `deptType` 与 `parentId` 保持不变；固定资料侧边栏节点返回 `403 固定资料侧边栏不允许修改`。
-- `DELETE /api/depts/{id}`：删除非固定组织节点；固定资料侧边栏节点返回同样的 `403`。
+- `DELETE /api/depts/{id}`：超级管理员软删除空科室或空车间，并记录操作日志；存在关联用户、待审批账号、资料、提交记录或车间范围引用时拒绝删除，固定资料侧边栏和其他非科室/车间节点继续返回 `403`。
 - `GET /api/users`：用户列表，仅返回审核通过的用户。
 - `POST /api/users`：创建用户。
 - `PUT /api/users/{id}`：修改用户。

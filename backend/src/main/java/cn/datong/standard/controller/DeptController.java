@@ -15,11 +15,13 @@ import cn.datong.standard.service.DeptOverviewService;
 import cn.datong.standard.service.FixedDocNavigation;
 import cn.datong.standard.service.DeptNavigationService;
 import cn.datong.standard.service.OrgAssignmentService;
+import cn.datong.standard.service.OperationLogService;
 import cn.datong.standard.service.PermissionService;
 import cn.datong.standard.service.UserAdminService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,6 +44,7 @@ public class DeptController {
     private final OrgAssignmentService orgAssignmentService;
     private final DeptOverviewService deptOverviewService;
     private final DeptNavigationService deptNavigationService;
+    private final OperationLogService operationLogService;
 
     @GetMapping("/tree")
     public ApiResponse<List<SysDept>> tree() {
@@ -95,10 +98,12 @@ public class DeptController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> delete(@PathVariable Long id) {
+    @Transactional
+    public ApiResponse<Void> delete(@PathVariable Long id, HttpServletRequest request) {
         CurrentUser currentUser = SecurityUtils.currentUser();
         requireSuperAdmin(currentUser);
         orgAssignmentService.deleteDept(id);
+        operationLogService.operation(currentUser.userId(), "删除组织", "DEPT", id, "SUCCESS", null, request);
         return ApiResponse.success();
     }
 

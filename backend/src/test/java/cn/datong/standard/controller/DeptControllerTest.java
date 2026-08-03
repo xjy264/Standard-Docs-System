@@ -10,10 +10,13 @@ import cn.datong.standard.mapper.SysUserMapper;
 import cn.datong.standard.service.DeptNavigationService;
 import cn.datong.standard.service.DeptOverviewService;
 import cn.datong.standard.service.OrgAssignmentService;
+import cn.datong.standard.service.OperationLogService;
 import cn.datong.standard.service.PermissionService;
 import cn.datong.standard.service.UserAdminService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -57,14 +60,49 @@ class DeptControllerTest {
         SysDeptMapper deptMapper = mock(SysDeptMapper.class);
         SysDept fixed = dept(2L, "OFFICE");
         fixed.setDeptType("DOC_SECTION");
-        when(deptMapper.selectById(2L)).thenReturn(fixed);
+        when(deptMapper.selectActiveByIdForUpdate(2L)).thenReturn(fixed);
         DeptController controller = controller(deptMapper);
 
-        assertThatThrownBy(() -> controller.delete(2L))
+        assertThatThrownBy(() -> controller.delete(2L, mock(HttpServletRequest.class)))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("固定资料侧边栏不允许修改");
 
         verify(deptMapper, never()).deleteById(2L);
+    }
+
+    @Test
+    void deleteRecordsOrganizationOperationLog() {
+        authenticateAsSuperAdmin();
+        SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        OperationLogService logService = mock(OperationLogService.class);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        SysDept workshop = dept(7L, "QHD_WORKSHOP");
+        workshop.setDeptType("WORKSHOP");
+        when(deptMapper.selectActiveByIdForUpdate(7L)).thenReturn(workshop);
+        when(userMapper.selectCount(any())).thenReturn(0L);
+        when(deptMapper.countBusinessReferences(7L)).thenReturn(0L);
+        DeptController controller = new DeptController(
+                deptMapper,
+                userMapper,
+                mock(PermissionService.class),
+                mock(UserAdminService.class),
+                new OrgAssignmentService(deptMapper, userMapper, mock(SysUserRoleMapper.class), mock(SysRoleMapper.class)),
+                mock(DeptOverviewService.class),
+                mock(DeptNavigationService.class),
+                logService
+        );
+
+        controller.delete(7L, request);
+
+        verify(logService).operation(1L, "删除组织", "DEPT", 7L, "SUCCESS", null, request);
+    }
+
+    @Test
+    void deleteWrapsSoftDeleteAndAuditLogInOneTransaction() throws Exception {
+        assertThat(DeptController.class
+                .getMethod("delete", Long.class, HttpServletRequest.class)
+                .getAnnotation(Transactional.class)).isNotNull();
     }
 
     @Test
@@ -113,7 +151,8 @@ class DeptControllerTest {
                 mock(UserAdminService.class),
                 new OrgAssignmentService(deptMapper, mock(SysUserMapper.class), mock(SysUserRoleMapper.class), mock(SysRoleMapper.class)),
                 mock(DeptOverviewService.class),
-                mock(DeptNavigationService.class)
+                mock(DeptNavigationService.class),
+                mock(OperationLogService.class)
         );
     }
 

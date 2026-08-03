@@ -18,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -66,11 +67,19 @@ class UserControllerTest {
 
         controller.create(request);
 
-        verify(orgAssignmentService).requireAssignableDept(7L);
+        verify(orgAssignmentService).requireAssignableDeptForWrite(7L);
         ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
         verify(userMapper).insert(captor.capture());
         assertThat(captor.getValue().getIsSuperAdmin()).isFalse();
         assertThat(captor.getValue().getPassword()).isEqualTo("encoded");
+    }
+
+    @Test
+    void createAndUpdateKeepOrganizationLockUntilUserWriteCompletes() throws Exception {
+        assertThat(UserController.class.getMethod("create", SysUser.class)
+                .getAnnotation(Transactional.class)).isNotNull();
+        assertThat(UserController.class.getMethod("update", Long.class, SysUser.class)
+                .getAnnotation(Transactional.class)).isNotNull();
     }
 
     @Test

@@ -17,6 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OrgAssignmentServiceTest {
@@ -99,6 +101,82 @@ class OrgAssignmentServiceTest {
         assertThatThrownBy(() -> service.detail(24L))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("机关不直接查看详情");
+    }
+
+    @Test
+    void deleteRejectsOrganizationWithUsersIncludingPendingRegistrations() {
+        SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(deptMapper.selectActiveByIdForUpdate(25L)).thenReturn(dept(25L, 24L, "计财科"));
+        when(userMapper.selectCount(any())).thenReturn(1L);
+        OrgAssignmentService service = new OrgAssignmentService(
+                deptMapper,
+                userMapper,
+                mock(SysUserRoleMapper.class),
+                mock(SysRoleMapper.class)
+        );
+
+        assertThatThrownBy(() -> service.deleteDept(25L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("该科室仍有关联用户或待审批账号，请先迁移后再删除");
+
+        verify(deptMapper, never()).deleteById(25L);
+    }
+
+    @Test
+    void deleteRejectsOrganizationReferencedByDocuments() {
+        SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(deptMapper.selectActiveByIdForUpdate(7L)).thenReturn(dept(7L, 0L, "秦皇岛房建车间"));
+        when(userMapper.selectCount(any())).thenReturn(0L);
+        when(deptMapper.countBusinessReferences(7L)).thenReturn(2L);
+        OrgAssignmentService service = new OrgAssignmentService(
+                deptMapper,
+                userMapper,
+                mock(SysUserRoleMapper.class),
+                mock(SysRoleMapper.class)
+        );
+
+        assertThatThrownBy(() -> service.deleteDept(7L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("该车间仍被资料或权限范围使用，请先清理后再删除");
+
+        verify(deptMapper, never()).deleteById(7L);
+    }
+
+    @Test
+    void deleteSoftDeletesEmptyOrganization() {
+        SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(deptMapper.selectActiveByIdForUpdate(7L)).thenReturn(dept(7L, 0L, "秦皇岛房建车间"));
+        when(userMapper.selectCount(any())).thenReturn(0L);
+        when(deptMapper.countBusinessReferences(7L)).thenReturn(0L);
+        OrgAssignmentService service = new OrgAssignmentService(
+                deptMapper,
+                userMapper,
+                mock(SysUserRoleMapper.class),
+                mock(SysRoleMapper.class)
+        );
+
+        service.deleteDept(7L);
+
+        verify(deptMapper).deleteById(7L);
+    }
+
+    @Test
+    void registrationValidationUsesSharedOrganizationLock() {
+        SysDeptMapper deptMapper = mock(SysDeptMapper.class);
+        when(deptMapper.selectActiveByIdForShare(25L)).thenReturn(dept(25L, 24L, "计财科"));
+        OrgAssignmentService service = new OrgAssignmentService(
+                deptMapper,
+                mock(SysUserMapper.class),
+                mock(SysUserRoleMapper.class),
+                mock(SysRoleMapper.class)
+        );
+
+        service.requireAssignableDeptForWrite(25L);
+
+        verify(deptMapper).selectActiveByIdForShare(25L);
     }
 
     private SysDept dept(Long id, Long parentId, String name) {

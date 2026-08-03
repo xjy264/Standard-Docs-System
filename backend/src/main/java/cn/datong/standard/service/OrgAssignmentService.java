@@ -47,6 +47,18 @@ public class OrgAssignmentService {
         }
     }
 
+    public void requireAssignableDeptForWrite(Long deptId) {
+        if (!isEnabledAssignableDept(deptMapper.selectActiveByIdForShare(deptId))) {
+            throw new BusinessException(403, UNASSIGNABLE_MESSAGE);
+        }
+    }
+
+    public void lockDeptReference(Long deptId) {
+        if (deptId == null || deptMapper.selectActiveByIdForShare(deptId) == null) {
+            throw new BusinessException("组织不存在");
+        }
+    }
+
     public IdentityType identityType(SysUser user) {
         if (Boolean.TRUE.equals(user.getIsSuperAdmin())) {
             return IdentityType.SUPER_ADMIN;
@@ -96,7 +108,17 @@ public class OrgAssignmentService {
     }
 
     public void deleteDept(Long id) {
-        requireManageableDept(id);
+        SysDept dept = requireManageableDept(deptMapper.selectActiveByIdForUpdate(id));
+        Long userCount = userMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getDeptId, id)
+                .eq(SysUser::getDeleted, 0));
+        String orgType = "WORKSHOP".equalsIgnoreCase(dept.getDeptType()) ? "车间" : "科室";
+        if (userCount != null && userCount > 0) {
+            throw new BusinessException("该" + orgType + "仍有关联用户或待审批账号，请先迁移后再删除");
+        }
+        if (deptMapper.countBusinessReferences(id) > 0) {
+            throw new BusinessException("该" + orgType + "仍被资料或权限范围使用，请先清理后再删除");
+        }
         deptMapper.deleteById(id);
     }
 
@@ -180,7 +202,10 @@ public class OrgAssignmentService {
     }
 
     private SysDept requireManageableDept(Long id) {
-        SysDept dept = deptMapper.selectById(id);
+        return requireManageableDept(deptMapper.selectById(id));
+    }
+
+    private SysDept requireManageableDept(SysDept dept) {
         if (dept == null || Integer.valueOf(1).equals(dept.getDeleted())) {
             throw new BusinessException("组织不存在");
         }

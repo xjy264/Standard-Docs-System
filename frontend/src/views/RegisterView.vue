@@ -9,14 +9,14 @@
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="真实姓名"><el-input v-model="form.realName" maxlength="10" autocomplete="name" /></el-form-item>
         <el-form-item label="手机号"><el-input v-model="form.phone" maxlength="11" autocomplete="tel" /></el-form-item>
-        <el-form-item label="部门">
-          <el-tree-select
+        <el-form-item label="所属组织">
+          <el-cascader
             v-model="form.deptId"
-            :data="deptTree"
-            node-key="id"
-            :props="{ label: 'deptName', children: 'children', disabled: 'disabled' }"
-            check-strictly
-            default-expand-all
+            :options="orgOptions"
+            :props="{ emitPath: false }"
+            placeholder="先选择科室或车间，再选择具体单位"
+            clearable
+            filterable
             style="width:100%"
           />
         </el-form-item>
@@ -48,8 +48,32 @@ import { normalizeRegisterPhone, normalizeRegisterRealName } from '../utils/user
 
 const router = useRouter()
 const captchaRef = ref<InstanceType<typeof SliderCaptcha> | null>(null)
-const depts = ref<Array<{ id: number; deptName: string }>>([])
-const deptTree = computed(() => buildDeptTree(depts.value))
+type DeptType = 'SECTION' | 'WORKSHOP'
+
+interface DeptOption {
+  id: number
+  deptName: string
+  deptType: DeptType
+  status: 'ENABLED' | 'DISABLED'
+}
+
+const depts = ref<DeptOption[]>([])
+const orgOptions = computed(() => [
+  {
+    value: 'SECTION',
+    label: '科室',
+    children: depts.value
+      .filter((dept) => dept.deptType === 'SECTION' && dept.status === 'ENABLED')
+      .map((dept) => ({ value: dept.id, label: dept.deptName }))
+  },
+  {
+    value: 'WORKSHOP',
+    label: '车间',
+    children: depts.value
+      .filter((dept) => dept.deptType === 'WORKSHOP' && dept.status === 'ENABLED')
+      .map((dept) => ({ value: dept.id, label: dept.deptName }))
+  }
+].filter((group) => group.children.length > 0))
 const form = reactive({
   password: '',
   confirmPassword: '',
@@ -105,32 +129,6 @@ async function submit() {
   } catch {
     resetCaptcha()
   }
-}
-
-function buildDeptTree(list: any[]) {
-  const childrenByParent = new Map<number, any[]>()
-  const ids = new Set(list.map((item) => Number(item.id)))
-  list.forEach((item) => {
-    const parentId = Number(item.parentId || 0)
-    const children = childrenByParent.get(parentId) || []
-    children.push(item)
-    childrenByParent.set(parentId, children)
-  })
-
-  const buildNode = (item: any): any => {
-    const id = Number(item.id)
-    const children = (childrenByParent.get(id) || []).map(buildNode)
-    const topLevel = !Number(item.parentId || 0)
-    return {
-      ...item,
-      disabled: topLevel && children.length > 0,
-      children
-    }
-  }
-
-  return list
-    .filter((item) => Number(item.parentId || 0) === 0 || !ids.has(Number(item.parentId)))
-    .map(buildNode)
 }
 
 onMounted(async () => {
