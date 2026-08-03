@@ -14,7 +14,7 @@
             v-model="form.deptId"
             :data="orgTree"
             node-key="id"
-            :props="{ label: 'deptName', children: 'children' }"
+            :props="{ label: 'deptName', children: 'children', disabled: 'disabled' }"
             placeholder="请选择机关或车间所属单位"
             clearable
             filterable
@@ -45,36 +45,14 @@ import { useRouter } from 'vue-router'
 import { apiGet, apiPost } from '../api/http'
 import SliderCaptcha from '../components/SliderCaptcha.vue'
 import { passwordValidationMessage } from '../utils/passwordPolicy'
+import { buildRegisterOrgTree, type RegisterDeptOption } from '../utils/registerOrgTree'
 import { normalizeRegisterPhone, normalizeRegisterRealName } from '../utils/userValidation'
 
 const router = useRouter()
 const captchaRef = ref<InstanceType<typeof SliderCaptcha> | null>(null)
-type DeptType = 'SECTION' | 'WORKSHOP'
 
-interface DeptOption {
-  id: number
-  deptName: string
-  deptType: DeptType
-  status: 'ENABLED' | 'DISABLED'
-}
-
-const depts = ref<DeptOption[]>([])
-const orgTree = computed(() => [
-  {
-    id: 'AGENCY_GROUP',
-    deptName: '机关',
-    children: depts.value
-      .filter((dept) => dept.deptType === 'SECTION' && dept.status === 'ENABLED')
-      .map((dept) => ({ id: dept.id, deptName: dept.deptName }))
-  },
-  {
-    id: 'WORKSHOP_GROUP',
-    deptName: '车间',
-    children: depts.value
-      .filter((dept) => dept.deptType === 'WORKSHOP' && dept.status === 'ENABLED')
-      .map((dept) => ({ id: dept.id, deptName: dept.deptName }))
-  }
-].filter((group) => group.children.length > 0))
+const depts = ref<RegisterDeptOption[]>([])
+const orgTree = computed(() => buildRegisterOrgTree(depts.value))
 const form = reactive({
   password: '',
   confirmPassword: '',
